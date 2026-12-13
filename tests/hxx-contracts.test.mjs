@@ -53,3 +53,9 @@ test("admin interface supports create, edit, review, signature tracking and audi
   assert.match(ui, /Nhật ký kiểm toán/);
   assert.match(ui, /Lưu trạng thái được báo cáo/);
 });
+
+test("drafts may be incomplete, but review readiness checks required fields and calendar dates", () => {
+  assert.doesNotMatch(ui, / required(?:[ >])/);
+  assert.match(api, /toISOString\(\)\.slice\(0, 10\) !== date/);
+  assert.match(api, /Mã tham chiếu tác phẩm/);
+});
