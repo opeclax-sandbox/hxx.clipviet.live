@@ -4,8 +4,7 @@ const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const cors = {
-  "Access-Control-Allow-Origin": "https://clipviet.live",
-  "Vary": "Origin",
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Content-Type": "application/json"
@@ -80,7 +79,7 @@ function dateValue(value: unknown): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T00:00:00Z"))) throw new Error("Dates must use YYYY-MM-DD.");
   return date;
 }
-function requiredReadyFields(row: any): string[] {
+function validateTerm(term: Record<string, unknown>) {\n  const start = dateValue(term.start_date);\n  const end = dateValue(term.end_date);\n  if (start && end && Date.parse(end + "T00:00:00Z") <= Date.parse(start + "T00:00:00Z")) throw new Error("End date must be after start date.");\n}\nfunction requiredReadyFields(row: any): string[] {
   const missing: string[] = [];
   for (const [label, value] of [
     ["Tên pháp lý bên cấp quyền", row.licensor?.legal_name],
@@ -129,10 +128,10 @@ function renderDraft(row: any): string {
     "Các bên cần được chuyên viên pháp lý bổ sung và rà soát cam kết về thẩm quyền cấp quyền, phạm vi quyền, khiếu nại của bên thứ ba, bồi thường, giới hạn trách nhiệm, bảo mật, dữ liệu cá nhân và nghĩa vụ tuân thủ pháp luật.",
     "",
     "7. CHẤM DỨT VÀ GIẢI QUYẾT TRANH CHẤP",
-    "Luật điều chỉnh: " + v(row.governing_law) + "; cơ chế giải quyết tranh chấp: " + v(row.dispute_resolution) + ".",
+    "Luật điều chỉnh: " + v(row.clauses?.governing_law) + "; cơ chế giải quyết tranh chấp: " + v(row.clauses?.dispute_resolution) + ".",
     "",
     "8. ĐIỀU KHOẢN BỔ SUNG",
-    list(row.special_terms),
+    list(row.clauses?.special_terms),
     "",
     "9. KÝ KẾT",
     "ĐẠI DIỆN BÊN CẤP QUYỀN: ____________________    ĐẠI DIỆN BÊN NHẬN QUYỀN: ____________________",
@@ -189,7 +188,7 @@ Deno.serve(async (req) => {
         notes: clean(body.notes, 5000), created_by: user.id, updated_by: user.id,
         publication_authorized: false, playback_authorized: false
       };
-      row.draft_document = renderDraft(row);
+      validateTerm(row.term);\n      row.draft_document = renderDraft(row);
       const created = await rest("hxx_contracts", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
       await audit(id, user.id, "created", null, "draft", 1);
       return json({ contract: created?.[0] || row }, 201);
@@ -211,7 +210,7 @@ Deno.serve(async (req) => {
         evidence: boundedArray(body.evidence || []), clauses: boundedObject(body.clauses || {}),
         notes: clean(body.notes, 5000), updated_by: user.id, version: Number(current.version) + 1
       };
-      row.draft_document = renderDraft({ ...current, ...row });
+      validateTerm(row.term);\n      row.draft_document = renderDraft({ ...current, ...row });
       const updated = await rest("hxx_contracts?id=eq." + encodeURIComponent(id) + "&version=eq." + encodeURIComponent(String(current.version)), {
         method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(row)
       });
