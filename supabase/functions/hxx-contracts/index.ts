@@ -75,7 +75,8 @@ function boundedArray(value: unknown, maxBytes = 24000): unknown[] {
 function dateValue(value: unknown): string {
   const date = clean(value, 40);
   if (!date) return "";
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T00:00:00Z"))) throw new Error("Dates must use YYYY-MM-DD.");
+  const parsed = new Date(date + "T00:00:00Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(parsed.getTime()) || parsed.toISOString().slice(0, 10) !== date) throw new Error("Dates must be valid calendar dates in YYYY-MM-DD format.");
   return date;
 }
 function validateTerm(term: Record<string, unknown>) {
@@ -89,6 +90,7 @@ function validateTerm(term: Record<string, unknown>) {
     ["Tên pháp lý bên nhận quyền", row.licensee?.legal_name],
     ["Tên tác phẩm", row.work?.title],
     ["Chủ sở hữu quyền", row.work?.rights_holder_name],
+    ["Mã tham chiếu tác phẩm", row.work?.work_reference],
     ["Phạm vi phương tiện", row.rights?.media?.length ? "ok" : ""],
     ["Lãnh thổ cấp phép", row.rights?.territories?.length ? "ok" : ""],
     ["Ngày bắt đầu", row.term?.start_date],
