@@ -6,7 +6,7 @@ The importer is configured for 15 URLs under `https://3lg7zcu3.garymorgan3490.ic
 
 The importer expects explicit rights-holder, license-reference, HTTPS evidence URL, age-verification, and consent-verification fields. A source-level attestation is not independently verified merely because the XML contains those strings; evidence must be reviewed and the source's process independently validated.
 
-## AI enrichment function
+## Automatic labels and AI enrichment function
 
 `hxx-ai-enrich` is an admin-only metadata enrichment endpoint. It accepts title, description and existing tags, then returns bounded Vietnamese labels, a neutral summary, a metadata risk classification, and a reversible workflow template. It does not process media bytes, inspect video frames, extract stream URLs, or create playback links.
 
@@ -19,13 +19,14 @@ The function fails closed when either secret is missing. Never place these value
 ## Automated pipeline
 
 1. Sitemap importer reads and normalizes metadata.
-2. Deterministic checks reject invalid source URLs, duplicates and known prohibited-risk indicators.
-3. AI enrichment proposes category, tags, a neutral summary and a workflow template.
-4. Low-risk AI output can improve metadata only. Ambiguous or flagged output remains hidden for safety review.
-5. Rights evidence is evaluated by a separate source-trust contract; AI cannot mark rights, age or consent as verified.
-6. Publication requires the trusted source allowlist plus complete evidence.
-7. Playback remains a separate authorization path; metadata enrichment cannot create a playback URL or approve a stream.
-8. CI runs regression tests on pull requests and the feature branch.
+2. Deterministic keyword rules add bounded category labels and normalized source tags directly during import; this works without an AI key.
+3. Deterministic checks reject invalid source URLs, duplicates and known prohibited-risk indicators.
+4. The admin-only AI endpoint can propose a category, tags, a neutral summary, a metadata risk review and a workflow template when its server secrets are configured. It is currently a separate endpoint and is not yet invoked automatically by the sitemap importer.
+5. Low-risk AI output can improve metadata only. Ambiguous or flagged output remains hidden for safety review.
+6. Rights evidence is evaluated by a separate source-trust contract; AI cannot mark rights, age or consent as verified.
+7. Publication requires the trusted source allowlist plus complete evidence.
+8. Playback remains a separate authorization path; metadata enrichment cannot create a playback URL or approve a stream.
+9. CI runs regression tests on pull requests and the feature branch.
 
 ## AI code-review / code-generation boundary
 
