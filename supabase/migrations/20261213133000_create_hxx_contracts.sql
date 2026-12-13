@@ -3,7 +3,7 @@ create table if not exists public.hxx_contracts (
   id uuid primary key default gen_random_uuid(),
   contract_number text not null unique,
   status text not null default 'draft'
-    check (status in ('draft','needs_information','ready_for_review','legal_review','awaiting_signatures','signed','rejected','expired','revoked','blocked_safety_review')),
+    check (status in ('draft','needs_information','ready_for_review','legal_review','awaiting_signatures','rejected','expired','revoked','blocked_safety_review')),
   version integer not null default 1 check (version > 0),
   licensor jsonb not null default '{}'::jsonb,
   licensee jsonb not null default '{}'::jsonb,
@@ -19,7 +19,7 @@ create table if not exists public.hxx_contracts (
   signature_status text not null default 'not_started'
     check (signature_status in ('not_started','sent','partially_signed','completed_reported','declined','expired','voided')),
   signature_status_source text not null default 'none'
-    check (signature_status_source in ('none','admin_reported','provider_webhook_verified')),
+    check (signature_status_source in ('none','admin_reported')),
   signature_verified_at timestamptz,
   notes text not null default '',
   created_by uuid references auth.users(id) on delete set null,
