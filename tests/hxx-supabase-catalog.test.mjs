@@ -18,8 +18,12 @@ test("catalog uses bounded pages and server-side search", () => {
   assert.match(html, /function renderPagination\(\)/);
 });
 
-test("playback is only wired when the approved RPC returns an HTTPS URL", () => {
-  assert.match(html, /playback\.startsWith\(["']https:\/\/["']\)/);
-  assert.match(html, /v\.video_sources\.length\)playSource/);
+test("catalog cards request protected playback only for approved streams", () => {
+  assert.match(html, /rightsStatus\s*===\s*["']approved_stream["']/);
+  assert.match(html, /hxx-playback-api\?id=/);
+  assert.match(html, /Authorization:\s*["']Bearer ["']\s*\+\s*token/);
+  assert.match(html, /sourceType\s*=\s*\/\\\.m3u8\$\/i\.test\(sourceUrl\.pathname\)\s*\?\s*["']hls["']\s*:\s*["']mp4["']/);
+  assert.match(html, /playSource\(\{source_type:sourceType,source_url:sourceUrl\.href\}\)/);
   assert.match(html, /Nguồn phát chưa được duyệt hoặc chưa cấu hình/);
+  assert.doesNotMatch(html, /playback\.startsWith\(["']https:\/\/["']\)/);
 });
