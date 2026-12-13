@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+
+const importer = await readFile(new URL("../supabase/functions/hxx-sitemap-import/index.ts", import.meta.url), "utf8");
+
+test("sitemap importer only auto-publishes metadata with explicit rights evidence", () => {
+  assert.match(importer, /rightsHolder\.trim\(\)/);
+  assert.match(importer, /licenseReference\.trim\(\)/);
+  assert.match(importer, /rightsEvidenceUrl\.trim\(\)/);
+  assert.match(importer, /performerAgeVerified\.toLowerCase\(\) === "true"/);
+  assert.match(importer, /performerConsentVerified\.toLowerCase\(\) === "true"/);
+  assert.match(importer, /metadataRightsVerified \? "approved_metadata" : "pending_review"/);
+  assert.match(importer, /metadataRightsVerified \? "published" : "hidden"/);
+});
+
+test("sitemap importer never extracts or stores third-party video src as a playback URL", () => {
+  assert.match(importer, /playback_url: null/);
+  assert.match(importer, /never read\/store the video element's src/);
+  assert.doesNotMatch(importer, /querySelector\(["']video[^"']*\)\?\.getAttribute\(["']src/);
+});
+
+test("rights evidence expiry must be in the future when supplied", () => {
+  assert.match(importer, /expiresAt > Date\.now\(\)/);
+});
