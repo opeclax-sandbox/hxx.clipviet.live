@@ -21,7 +21,7 @@ test("AI may label and review metadata but cannot authorize rights or playback",
 test("AI output is bounded and restricted to the allowlisted category set", () => {
   assert.match(source, /CATEGORIES = \["Phim ngắn", "Giải trí", "Âm nhạc", "Phỏng vấn", "Khác"\]/);
   assert.match(source, /slice\(0, 12\)/);
-  assert.match(source, /slice\(0, 320\)/);
+  assert.match(source, /cleanText\(value\?\.summary, 320\)/);
   assert.match(source, /slice\(0, 8\)/);
 });
 
