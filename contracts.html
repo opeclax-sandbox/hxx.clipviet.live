@@ -40,18 +40,18 @@ button{font:inherit;cursor:pointer}.btn{border:0;border-radius:8px;background:va
  <div class="actions no-print" style="margin-top:0;justify-content:space-between"><h2 id="editorTitle">Tạo dự thảo hợp đồng</h2><button id="print" class="btn secondary">In / Lưu PDF</button></div>
  <form id="contractForm">
   <div class="section"><h3>1. Bên cấp quyền</h3><div class="grid">
-   <div><label>Tên pháp lý *</label><input id="l_legal" required maxlength="300"></div><div><label>Loại chủ thể</label><select id="l_type"><option value="individual">Cá nhân</option><option value="company">Công ty</option><option value="organization">Tổ chức</option><option value="other">Khác</option></select></div>
+   <div><label>Tên pháp lý *</label><input id="l_legal" maxlength="300"></div><div><label>Loại chủ thể</label><select id="l_type"><option value="individual">Cá nhân</option><option value="company">Công ty</option><option value="organization">Tổ chức</option><option value="other">Khác</option></select></div>
    <div><label>Quốc gia / thẩm quyền pháp lý</label><input id="l_jurisdiction"></div><div><label>Mã đăng ký (nếu có)</label><input id="l_reg"></div>
    <div class="wide"><label>Địa chỉ nhận thông báo</label><input id="l_address"></div><div><label>Người ký được ủy quyền</label><input id="l_signer"></div><div><label>Chức danh</label><input id="l_title"></div>
   </div></div>
   <div class="section"><h3>2. Bên nhận quyền</h3><div class="grid">
-   <div><label>Tên pháp lý *</label><input id="e_legal" required maxlength="300"></div><div><label>Loại chủ thể</label><select id="e_type"><option value="company">Công ty</option><option value="individual">Cá nhân</option><option value="organization">Tổ chức</option><option value="other">Khác</option></select></div>
+   <div><label>Tên pháp lý *</label><input id="e_legal" maxlength="300"></div><div><label>Loại chủ thể</label><select id="e_type"><option value="company">Công ty</option><option value="individual">Cá nhân</option><option value="organization">Tổ chức</option><option value="other">Khác</option></select></div>
    <div><label>Quốc gia / thẩm quyền pháp lý</label><input id="e_jurisdiction"></div><div><label>Mã đăng ký (nếu có)</label><input id="e_reg"></div>
    <div class="wide"><label>Địa chỉ nhận thông báo</label><input id="e_address"></div><div><label>Người ký được ủy quyền</label><input id="e_signer"></div><div><label>Chức danh</label><input id="e_title"></div>
   </div></div>
   <div class="section"><h3>3. Tác phẩm và căn cứ quyền</h3><div class="grid">
-   <div><label>Tên tác phẩm / video *</label><input id="w_title" required></div><div><label>Chủ thể quyền được khai báo *</label><input id="w_holder" required></div>
-   <div><label>Mã / URL tham chiếu tác phẩm *</label><input id="w_ref" required></div><div><label>Tác giả / nhà sản xuất</label><input id="w_creator"></div>
+   <div><label>Tên tác phẩm / video *</label><input id="w_title"></div><div><label>Chủ thể quyền được khai báo *</label><input id="w_holder"></div>
+   <div><label>Mã / URL tham chiếu tác phẩm *</label><input id="w_ref"></div><div><label>Tác giả / nhà sản xuất</label><input id="w_creator"></div>
   </div>
   <label>Danh sách tài liệu chứng minh (JSON array) *</label><textarea id="evidence">[]</textarea><small class="muted">Mỗi phần tử có thể gồm kind, reference, issuer, issued_at, expires_at và verification_status. Mặc định chưa xác minh.</small></div>
   <div class="section"><h3>4. Phạm vi cấp phép</h3><div class="grid">
@@ -64,7 +64,7 @@ button{font:inherit;cursor:pointer}.btn{border:0;border-radius:8px;background:va
    <div><label>Khai thác thương mại</label><select id="r_monetize"><option value="unspecified">Chưa xác định</option><option value="allowed">Được phép</option><option value="prohibited">Không được phép</option><option value="revenue_share">Chia sẻ doanh thu</option><option value="fixed_fee">Phí cố định</option></select></div>
   </div></div>
   <div class="section"><h3>5. Thời hạn</h3><div class="grid">
-   <div><label>Ngày bắt đầu *</label><input id="t_start" type="date" required></div><div><label>Ngày kết thúc *</label><input id="t_end" type="date" required></div>
+   <div><label>Ngày bắt đầu *</label><input id="t_start" type="date"></div><div><label>Ngày kết thúc *</label><input id="t_end" type="date"></div>
    <div><label>Gia hạn</label><select id="t_renew"><option value="written_agreement">Thỏa thuận bằng văn bản</option><option value="none">Không gia hạn</option><option value="automatic">Tự động</option><option value="unspecified">Chưa xác định</option></select></div>
    <div><label>Thông báo chấm dứt trước (ngày)</label><input id="t_notice" type="number" min="0" max="3650"></div>
    <div><label>Thời hạn gỡ bỏ sau chấm dứt (giờ)</label><input id="t_takedown" type="number" min="0" max="8760"></div>
@@ -122,7 +122,7 @@ function fill(row){current=row;const p=row.licensor||{},e=row.licensee||{},w=row
 for(const [id,val] of Object.entries({l_legal:p.legal_name,l_type:p.entity_type,l_jurisdiction:p.jurisdiction,l_reg:p.registration_number,l_address:p.notice_address,l_signer:p.authorized_signatory,l_title:p.signatory_title,e_legal:e.legal_name,e_type:e.entity_type,e_jurisdiction:e.jurisdiction,e_reg:e.registration_number,e_address:e.notice_address,e_signer:e.authorized_signatory,e_title:e.signatory_title,w_title:w.title,w_holder:w.rights_holder_name,w_ref:w.work_reference,w_creator:(w.creator_names||[]).join(", "),r_media:(r.media||[]).join(", "),r_platforms:(r.platforms||[]).join(", "),r_territories:(r.territories||[]).join(", "),r_languages:(r.languages||[]).join(", "),r_exclusive:r.exclusivity,r_edits:r.derivative_edits,r_promo:r.promotional_use,r_sublicense:r.sublicensing,r_monetize:r.monetization,t_start:t.start_date,t_end:t.end_date,t_renew:t.renewal,t_notice:t.termination_notice_days,t_takedown:t.takedown_deadline_hours,c_model:c.model,c_amount:c.amount,c_currency:c.currency,c_share:c.revenue_share_percent,c_frequency:c.accounting_frequency,evidence:JSON.stringify(row.evidence||[],null,2),cl_law:cl.governing_law,cl_dispute:cl.dispute_resolution,cl_special:(cl.special_terms||[]).join("\n"),notes:row.notes}))set(id,val);
 $("editorTitle").textContent=row.contract_number+" · "+(statusNames[row.status]||row.status)+" · v"+row.version;$("save").textContent="Lưu thay đổi";
 $("document").textContent=row.draft_document||"Chưa có bản dự thảo.";$("documentSection").classList.remove("hidden");$("workflow").classList.remove("hidden");$("signature").classList.toggle("hidden",row.status!=="awaiting_signatures");$("auditSection").classList.remove("hidden");
-$("sig_provider").value=row.signature_provider||"";$("sig_envelope").value=row.signature_envelope_id||"";
+$("sig_provider").value=row.signature_provider||"";$("sig_envelope").value=row.signature_envelope_id||"";$("sig_status").value=row.signature_status||"sent";
 renderWorkflow(row);renderAudit(row.audit||[]);renderList()}
 function renderList(){const root=$("list");root.replaceChildren();if(!contracts.length){root.textContent="Chưa có hợp đồng.";return}for(const row of contracts){const b=document.createElement("button");b.className="contract"+(current?.id===row.id?" active":"");const title=document.createElement("strong");title.textContent=row.contract_number+" · "+(row.work?.title||"Chưa có tên tác phẩm");const status=document.createElement("span");status.className="pill";status.textContent=statusNames[row.status]||row.status;const party=document.createElement("div");party.className="muted";party.textContent=(row.licensor?.legal_name||"Bên cấp quyền?")+" → "+(row.licensee?.legal_name||"Bên nhận quyền?");b.append(title,status,party);b.onclick=()=>loadOne(row.id);root.append(b)}}
 async function loadList(){const d=await api();contracts=d.contracts||[];renderList()}
