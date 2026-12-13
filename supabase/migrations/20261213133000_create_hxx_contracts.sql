@@ -65,12 +65,12 @@ alter table public.hxx_contracts enable row level security;
 alter table public.hxx_contract_audit_events enable row level security;
 
 drop policy if exists "HXX admins manage contracts" on public.hxx_contracts;
-create policy "HXX admins manage contracts"
+drop policy if exists "HXX admins read contracts" on public.hxx_contracts;
+create policy "HXX admins read contracts"
   on public.hxx_contracts
-  for all
+  for select
   to authenticated
-  using ((select private.is_admin()))
-  with check ((select private.is_admin()));
+  using ((select private.is_admin()));
 
 drop policy if exists "HXX admins read contract audit" on public.hxx_contract_audit_events;
 create policy "HXX admins read contract audit"
@@ -81,7 +81,7 @@ create policy "HXX admins read contract audit"
 
 revoke all on public.hxx_contracts from public, anon;
 revoke all on public.hxx_contract_audit_events from public, anon;
-grant select, insert, update, delete on public.hxx_contracts to authenticated;
+grant select on public.hxx_contracts to authenticated;
 grant select on public.hxx_contract_audit_events to authenticated;
 grant all on public.hxx_contracts to service_role;
 grant all on public.hxx_contract_audit_events to service_role;
