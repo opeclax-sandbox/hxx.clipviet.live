@@ -246,6 +246,7 @@ async function summary() {
   const jobsResult = await rest("hxx_import_jobs?select=id,source_id,status,cursor,fetched_count,staged_count,duplicate_count,rejected_count,last_error,started_at,finished_at,updated_at&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&order=updated_at.desc&limit=20");
   const catalogCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID));
   const pendingCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.pending_review");
+  const autoPublishedCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.approved_metadata&publication_status=eq.published");
   const totals = (jobsResult.data || []).reduce((a: any, j: any) => ({
     fetched: a.fetched + Number(j.fetched_count || 0),
     staged: a.staged + Number(j.staged_count || 0),
@@ -255,7 +256,7 @@ async function summary() {
   const latest = jobsResult.data?.[0];
   const total = Number(latest?.cursor?.total_count);
   const remaining = Number.isFinite(total) && total >= 0 ? Math.max(0, total - Number(latest?.fetched_count || 0)) : (latest?.status === "completed" ? 0 : null);
-  return { jobs: jobsResult.data || [], catalog_count: catalogCount, pending_review: pendingCount, totals, remaining, source_id: SOURCE_ID };
+  return { jobs: jobsResult.data || [], catalog_count: catalogCount, pending_review: pendingCount, auto_published_count: autoPublishedCount, totals, remaining, source_id: SOURCE_ID };
 }
 
 async function startJob() {
