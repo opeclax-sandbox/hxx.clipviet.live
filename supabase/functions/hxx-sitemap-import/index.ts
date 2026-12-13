@@ -147,9 +147,17 @@ async function pageFallback(pageUrl: string) {
     const duration = Number.isFinite(durationMeta) && durationMeta > 0 ? Math.floor(durationMeta) : durationFromText;
     const views = Number(doc.querySelector(".watch-views strong")?.textContent?.replace(/[^0-9]/g, "") || 0);
     const tags = [...doc.querySelectorAll(".watch-tags a")].map((a) => a.textContent?.trim() || "").filter(Boolean).slice(0, 30);
-    return { canonicalUrl, title, poster, description, published, duration, views, tags };
+    const rightsEvidence = {
+      rightsHolder: meta('meta[name="hxx:rights-holder"]'),
+      licenseReference: meta('meta[name="hxx:license-reference"]'),
+      rightsEvidenceUrl: meta('meta[name="hxx:rights-evidence-url"]'),
+      performerAgeVerified: meta('meta[name="hxx:performer-age-verified"]'),
+      performerConsentVerified: meta('meta[name="hxx:performer-consent-verified"]'),
+      rightsExpiresAt: meta('meta[name="hxx:rights-expires-at"]')
+    };
+    return { canonicalUrl, title, poster, description, published, duration, views, tags, rightsEvidence };
   } catch {
-    return { canonicalUrl: null, title: "", poster: null, description: "", published: "", duration: null, views: 0, tags: [] };
+    return { canonicalUrl: null, title: "", poster: null, description: "", published: "", duration: null, views: 0, tags: [], rightsEvidence: { rightsHolder: "", licenseReference: "", rightsEvidenceUrl: "", performerAgeVerified: "", performerConsentVerified: "", rightsExpiresAt: "" } };
   }
 }
 
@@ -157,6 +165,26 @@ const BLOCKED_CONTENT_TERMS = ["未成年","未满18","小学生","中学生","�
 function isBlocked(title: string, tags: string[]) {
   const searchable = (title + " " + tags.join(" ")).toLowerCase();
   return BLOCKED_CONTENT_TERMS.some((term) => searchable.includes(term.toLowerCase()));
+}
+
+function readRightsEvidence(node: Element | null) {
+  return {
+    rightsHolder: localText(node, "rights_holder"),
+    licenseReference: localText(node, "license_reference"),
+    rightsEvidenceUrl: localText(node, "rights_evidence_url"),
+    performerAgeVerified: localText(node, "performer_age_verified"),
+    performerConsentVerified: localText(node, "performer_consent_verified"),
+    rightsExpiresAt: localText(node, "rights_expires_at")
+  };
+}
+
+function hasMachineVerifiedMetadataRights(evidence: ReturnType<typeof readRightsEvidence>) {
+  const expiresAt = evidence.rightsExpiresAt ? Date.parse(evidence.rightsExpiresAt) : NaN;
+  const expiryValid = !evidence.rightsExpiresAt || (Number.isFinite(expiresAt) && expiresAt > Date.now());
+  return Boolean(evidence.rightsHolder.trim() && evidence.licenseReference.trim() &&
+    /^https:\/\//i.test(evidence.rightsEvidenceUrl.trim()) &&
+    evidence.performerAgeVerified.toLowerCase() === "true" &&
+    evidence.performerConsentVerified.toLowerCase() === "true" && expiryValid);
 }
 
 async function parseEntry(node: Element, sitemapUrl: string) {
@@ -172,6 +200,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
   let viewsRaw = Number(localText(videoNode, "view_count"));
   let tags = [...(videoNode?.getElementsByTagNameNS("*", "tag") || [])]
     .map((tag) => tag.textContent?.trim() || "").filter(Boolean).slice(0, 20);
+  let rightsEvidence = readRightsEvidence(node);
 
   let canonicalUrl = pageUrl;
   let completeness = "sitemap";
@@ -183,6 +212,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     canonicalUrl = fallback.canonicalUrl || pageUrl;
     viewsRaw = viewsRaw || fallback.views || 0;
     tags = [...new Set([...tags, ...(fallback.tags || [])])].slice(0, 30);
+    if (!hasMachineVerifiedMetadataRights(rightsEvidence) && fallback.rightsEvidence) rightsEvidence = fallback.rightsEvidence;
     if (isBlocked(title, tags) || !title) return null;
     if (fallback.duration && !(durationRaw > 0)) {
       // use the page duration only when the sitemap does not provide one
@@ -192,17 +222,19 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     }
     completeness = title && poster ? "sitemap+page" : (title || poster ? "partial" : "url_only");
     const finalDuration = durationRaw > 0 ? Math.floor(durationRaw) : fallback.duration;
-    return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication: publication || fallback.published, duration: finalDuration, viewsRaw, tags, completeness });
+    return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication: publication || fallback.published, duration: finalDuration, viewsRaw, tags, completeness, rightsEvidence });
   }
   if (isBlocked(title, tags) || !title) return null;
-  return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness });
+  return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness, rightsEvidence });
 }
 
 function buildRecord(input: {
   pageUrl: string; canonicalUrl: string; sitemapUrl: string; title: string; description: string;
   poster: string | null; publication: string; duration: number | null; viewsRaw: number; tags: string[]; completeness: string;
+  rightsEvidence: ReturnType<typeof readRightsEvidence>;
 }) {
   const canonical = allowedUrl(input.canonicalUrl) || input.pageUrl;
+  const metadataRightsVerified = hasMachineVerifiedMetadataRights(input.rightsEvidence);
   const parsedDate = input.publication ? Date.parse(input.publication) : NaN;
   const sourceUpdatedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null;
   const year = sourceUpdatedAt ? new Date(sourceUpdatedAt).getUTCFullYear() : null;
@@ -219,8 +251,14 @@ function buildRecord(input: {
     view_count: views,
     poster_url: input.poster,
     playback_url: null,
-    rights_status: "pending_review",
-    publication_status: "hidden",
+    rights_status: metadataRightsVerified ? "approved_metadata" : "pending_review",
+    publication_status: metadataRightsVerified ? "published" : "hidden",
+    rights_holder: metadataRightsVerified ? input.rightsEvidence.rightsHolder.trim().slice(0, 240) : null,
+    license_reference: metadataRightsVerified ? input.rightsEvidence.licenseReference.trim().slice(0, 240) : null,
+    rights_evidence_url: metadataRightsVerified ? input.rightsEvidence.rightsEvidenceUrl.trim().slice(0, 2000) : null,
+    rights_expires_at: metadataRightsVerified && input.rightsEvidence.rightsExpiresAt ? new Date(input.rightsEvidence.rightsExpiresAt).toISOString() : null,
+    performer_age_verified: metadataRightsVerified,
+    performer_consent_verified: metadataRightsVerified,
     source_updated_at: sourceUpdatedAt,
     last_seen_at: now(),
     updated_at: now(),
@@ -229,6 +267,7 @@ function buildRecord(input: {
       source_sitemap_url: input.sitemapUrl,
       import_method: "sitemap_metadata_only",
       metadata_completeness: input.completeness,
+      publication_mode: metadataRightsVerified ? "automatic_machine_evidence" : "withheld_missing_rights_evidence",
       video_tags: input.tags,
       source_published_at: input.publication || null
     }
