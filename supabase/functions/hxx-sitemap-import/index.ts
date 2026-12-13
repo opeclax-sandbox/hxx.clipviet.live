@@ -230,6 +230,24 @@ async function parseEntry(node: Element, sitemapUrl: string) {
   return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness, rightsEvidence });
 }
 
+function inferMetadataLabels(title: string, description: string, sourceTags: string[]) {
+  const text = [title, description, ...sourceTags].join(" ").toLowerCase();
+  const rules = [
+    { category: "Âm nhạc", terms: ["music", "song", "เพลง", "音乐", "歌曲", "ca nhạc", "âm nhạc"] },
+    { category: "Phỏng vấn", terms: ["interview", "phỏng vấn", "采访", "訪問"] },
+    { category: "Giải trí", terms: ["entertainment", "variety", "show", "giải trí", "综艺"] },
+    { category: "Phim ngắn", terms: ["short film", "short movie", "phim ngắn", "短片"] }
+  ];
+  const matched = rules.find((rule) => rule.terms.some((term) => text.includes(term)));
+  const autoTags = rules.filter((rule) => rule.terms.some((term) => text.includes(term))).map((rule) => rule.category);
+  const normalizedSourceTags = sourceTags.map((tag) => tag.replace(/\\s+/g, " ").trim()).filter(Boolean);
+  return {
+    category: matched?.category || "Khác",
+    tags: [...new Set([...normalizedSourceTags, ...autoTags])].slice(0, 30),
+    method: "deterministic_keyword_rules"
+  };
+}
+
 function buildRecord(input: {
   pageUrl: string; canonicalUrl: string; sitemapUrl: string; title: string; description: string;
   poster: string | null; publication: string; duration: number | null; viewsRaw: number; tags: string[]; completeness: string;
@@ -237,6 +255,7 @@ function buildRecord(input: {
 }) {
   const canonical = allowedUrl(input.canonicalUrl) || input.pageUrl;
   const metadataRightsVerified = AUTO_PUBLISH_SOURCE_IDS.has(SOURCE_ID) && hasCompleteRightsAttestation(input.rightsEvidence);
+  const labels = inferMetadataLabels(input.title, input.description, input.tags);
   const parsedDate = input.publication ? Date.parse(input.publication) : NaN;
   const sourceUpdatedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null;
   const year = sourceUpdatedAt ? new Date(sourceUpdatedAt).getUTCFullYear() : null;
@@ -247,7 +266,7 @@ function buildRecord(input: {
     external_id: canonical,
     title: (input.title || titleFromUrl(input.pageUrl)).trim().slice(0, 500),
     description: (input.description || "").slice(0, 10000),
-    category: "Chưa phân loại",
+    category: labels.category,
     release_year: year && year >= 1880 && year <= 2200 ? year : null,
     duration_seconds: duration,
     view_count: views,
@@ -270,7 +289,10 @@ function buildRecord(input: {
       import_method: "sitemap_metadata_only",
       metadata_completeness: input.completeness,
       publication_mode: metadataRightsVerified ? "automatic_machine_evidence" : "withheld_missing_rights_evidence",
-      video_tags: input.tags,
+      video_tags: labels.tags,
+      auto_labels: labels.tags,
+      auto_label_method: labels.method,
+      ai_enrichment_status: "not_requested",
       source_published_at: input.publication || null
     }
   };
