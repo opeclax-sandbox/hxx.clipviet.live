@@ -79,7 +79,11 @@ function dateValue(value: unknown): string {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date + "T00:00:00Z"))) throw new Error("Dates must use YYYY-MM-DD.");
   return date;
 }
-function validateTerm(term: Record<string, unknown>) {\n  const start = dateValue(term.start_date);\n  const end = dateValue(term.end_date);\n  if (start && end && Date.parse(end + "T00:00:00Z") <= Date.parse(start + "T00:00:00Z")) throw new Error("End date must be after start date.");\n}\nfunction requiredReadyFields(row: any): string[] {
+function validateTerm(term: Record<string, unknown>) {
+  const start = dateValue(term.start_date);
+  const end = dateValue(term.end_date);
+  if (start && end && Date.parse(end + "T00:00:00Z") <= Date.parse(start + "T00:00:00Z")) throw new Error("End date must be after start date.");
+}\nfunction requiredReadyFields(row: any): string[] {
   const missing: string[] = [];
   for (const [label, value] of [
     ["Tên pháp lý bên cấp quyền", row.licensor?.legal_name],
