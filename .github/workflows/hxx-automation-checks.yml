@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - feat/hxx-sitemap-auto-publish
+      - feat/hxx-contract-draft-workflow
       - feat/hxx-contract-management-ui-api
 
 permissions:
