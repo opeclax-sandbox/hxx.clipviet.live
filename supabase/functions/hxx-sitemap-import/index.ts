@@ -5,6 +5,8 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const SOURCE_ID = "external-sitemap-3lg7zcu3";
 const SOURCE_HOST = "3lg7zcu3.garymorgan3490.icu";
+// Empty by default: source-level trust must be configured before automatic rights promotion.
+const AUTO_PUBLISH_SOURCE_IDS = new Set((Deno.env.get("HXX_AUTO_PUBLISH_SOURCE_IDS") ?? "").split(",").map((value) => value.trim()).filter(Boolean));
 const SITEMAPS = Array.from({ length: 15 }, (_, i) => "https://3lg7zcu3.garymorgan3490.icu/sitemaps/videos-" + (i + 1) + ".xml");
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -178,7 +180,7 @@ function readRightsEvidence(node: Element | null) {
   };
 }
 
-function hasMachineVerifiedMetadataRights(evidence: ReturnType<typeof readRightsEvidence>) {
+function hasCompleteRightsAttestation(evidence: ReturnType<typeof readRightsEvidence>) {
   const expiresAt = evidence.rightsExpiresAt ? Date.parse(evidence.rightsExpiresAt) : NaN;
   const expiryValid = !evidence.rightsExpiresAt || (Number.isFinite(expiresAt) && expiresAt > Date.now());
   return Boolean(evidence.rightsHolder.trim() && evidence.licenseReference.trim() &&
@@ -212,7 +214,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     canonicalUrl = fallback.canonicalUrl || pageUrl;
     viewsRaw = viewsRaw || fallback.views || 0;
     tags = [...new Set([...tags, ...(fallback.tags || [])])].slice(0, 30);
-    if (!hasMachineVerifiedMetadataRights(rightsEvidence) && fallback.rightsEvidence) rightsEvidence = fallback.rightsEvidence;
+    if (!hasCompleteRightsAttestation(rightsEvidence) && fallback.rightsEvidence) rightsEvidence = fallback.rightsEvidence;
     if (isBlocked(title, tags) || !title) return null;
     if (fallback.duration && !(durationRaw > 0)) {
       // use the page duration only when the sitemap does not provide one
@@ -234,7 +236,7 @@ function buildRecord(input: {
   rightsEvidence: ReturnType<typeof readRightsEvidence>;
 }) {
   const canonical = allowedUrl(input.canonicalUrl) || input.pageUrl;
-  const metadataRightsVerified = hasMachineVerifiedMetadataRights(input.rightsEvidence);
+  const metadataRightsVerified = AUTO_PUBLISH_SOURCE_IDS.has(SOURCE_ID) && hasCompleteRightsAttestation(input.rightsEvidence);
   const parsedDate = input.publication ? Date.parse(input.publication) : NaN;
   const sourceUpdatedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null;
   const year = sourceUpdatedAt ? new Date(sourceUpdatedAt).getUTCFullYear() : null;
