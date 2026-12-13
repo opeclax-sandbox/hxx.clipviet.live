@@ -23,3 +23,10 @@ test("sitemap importer never extracts or stores third-party video src as a playb
 test("rights evidence expiry must be in the future when supplied", () => {
   assert.match(importer, /expiresAt > Date\.now\(\)/);
 });
+
+test("importer publishes metadata automatically only when the source supplies complete rights evidence", () => {
+  assert.match(importer, /readRightsEvidence\(node\)/);
+  assert.match(importer, /rights_status: metadataRightsVerified \? "approved_metadata" : "pending_review"/);
+  assert.match(importer, /publication_status: metadataRightsVerified \? "published" : "hidden"/);
+  assert.match(importer, /auto_published_count: autoPublishedCount/);
+});
