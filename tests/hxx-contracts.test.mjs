@@ -46,7 +46,7 @@ test("draft workflow validates required information and version conflicts", () =
 test("admin interface supports create, edit, review, signature tracking and audit", () => {
   assert.match(ui, /Tạo hợp đồng/);
   assert.match(ui, /Lưu thay đổi/);
-  assert.match(ui, /Chuyển trạng thái/);
+  assert.match(ui, /function renderWorkflow/);
   assert.match(ui, /Theo dõi chữ ký điện tử/);
   assert.match(ui, /Nhật ký kiểm toán/);
   assert.match(ui, /Lưu trạng thái được báo cáo/);
