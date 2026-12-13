@@ -11,14 +11,13 @@ const cors = {
 };
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: cors });
 const now = () => new Date().toISOString();
-const allowedStatuses = new Set(["draft","needs_information","ready_for_review","legal_review","awaiting_signatures","signed","rejected","expired","revoked","blocked_safety_review"]);
+const allowedStatuses = new Set(["draft","needs_information","ready_for_review","legal_review","awaiting_signatures","rejected","expired","revoked","blocked_safety_review"]);
 const transitions: Record<string, string[]> = {
   draft: ["needs_information","ready_for_review","rejected","blocked_safety_review"],
   needs_information: ["draft","ready_for_review","rejected","blocked_safety_review"],
   ready_for_review: ["needs_information","legal_review","rejected","blocked_safety_review"],
   legal_review: ["needs_information","awaiting_signatures","rejected","blocked_safety_review"],
   awaiting_signatures: ["expired","revoked","rejected"],
-  signed: ["revoked","expired"],
   rejected: [],
   expired: [],
   revoked: [],
