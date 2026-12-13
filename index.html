@@ -448,10 +448,10 @@ function emptyState(title,text,retry){
 }
 function renderVideos(list){
  el("grid").innerHTML=list.length?list.map(card).join(""):emptyState(
-  "Chưa có video được duyệt",
+  "Chưa có video đủ điều kiện công khai",
   catalogQuery||catalogCategory
    ?"Không tìm thấy video phù hợp với bộ lọc hiện tại."
-   :"Danh mục đang chờ quản trị viên duyệt quyền sử dụng và xuất bản. Video mới chưa được tự động công khai.",
+   :"Video chỉ tự động hiển thị khi nguồn cung cấp bằng chứng HTTPS về chủ sở hữu quyền, giấy phép, độ tuổi và đồng thuận. Không cần duyệt thủ công từng video đủ điều kiện.",
   true
  );
 }
