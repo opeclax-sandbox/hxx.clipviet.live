@@ -26,7 +26,7 @@ Keep JWT verification enabled when deploying `hxx-contracts`. The handler indepe
 `draft → needs_information → ready_for_review → legal_review → awaiting_signatures`, with rejection, expiry, revocation, and safety-review blocking branches. The MVP deliberately does not permit any transition to `signed`. The database status constraint also excludes `signed`; this requires a future provider-specific, cryptographically verified webhook implementation.
 
 ## Security and rights boundaries
-- Contract records and audit events are protected by RLS and the existing `private.is_admin()` helper. Anonymous access is revoked. Service-role access is only used inside the Edge Function.
+- Contract records and audit events are protected by RLS and the existing `private.is_admin()` helper. Anonymous access is revoked. Authenticated admins receive read-only access; all writes go through the admin-authenticated Edge Function using the service-role key, which stays server-side.
 - Audit events are readable by admins and are written by the server API.
 - `publication_authorized` and `playback_authorized` are constrained to `false` in the database. Contract state never grants a video listing, distribution, streaming, or source access permission.
 - A document uploaded or referenced as evidence is not automatically verified. The system does not decide ownership, license validity, performer age/consent, or legal enforceability.
