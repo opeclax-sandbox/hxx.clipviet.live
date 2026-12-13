@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>HXX — Trình phát video</title>
+<style>
+:root{color-scheme:dark;background:#080808;color:#f5f5f5;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#080808}
+header{padding:14px 18px;border-bottom:1px solid #292929;font-weight:800;letter-spacing:.08em}
+main{width:min(1100px,100%);margin:auto;padding:18px}
+h1{font-size:clamp(20px,4vw,30px);margin:0 0 12px}
+.player{background:#000;aspect-ratio:16/9;display:grid;place-items:center;border:1px solid #292929}
+video{display:block;width:100%;height:100%;max-height:75vh;background:#000}
+.status{min-height:24px;color:#aaa;font-size:13px;margin:10px 0}
+.panel{border:1px solid #292929;padding:14px;margin-top:16px}
+label{display:block;font-size:13px;color:#bbb;margin-bottom:6px}
+input{width:100%;min-height:44px;background:#111;color:#fff;border:1px solid #444;padding:10px;font:inherit}
+button{min-height:42px;margin-top:10px;padding:0 16px;background:#eee;color:#111;border:0;font-weight:700}
+.note{font-size:13px;color:#999}
+</style>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1"></script>
+</head>
+<body>
+<header>HXX <span style="font-weight:400;color:#aaa">/ VIDEO PLAYER</span></header>
+<main>
+<h1 id="title">Video</h1>
+<div class="player"><video id="video" controls playsinline preload="metadata" controlslist="nodownload"></video></div>
+<p class="status" id="status" role="status">Đang chờ nguồn video.</p>
+<section class="panel">
+<label for="source">Địa chỉ MP4 hoặc HLS (.m3u8)</label>
+<input id="source" type="url" inputmode="url" placeholder="https://media.example/video.mp4" autocomplete="url">
+<button id="load" type="button">Nạp video</button>
+<p class="note">Player chỉ phát URL HTTP(S) trực tiếp mà máy chủ nguồn cho phép truy cập. Không xử lý DRM, đăng nhập nguồn, token hết hạn hoặc chặn nhúng.</p>
+</section>
+</main>
+<script>
+(()=>{
+ const video=document.getElementById('video'),input=document.getElementById('source'),status=document.getElementById('status'),title=document.getElementById('title');
+ let hls=null;
+ const params=new URLSearchParams(location.search);
+ const initial=params.get('src')||'';
+ const label=params.get('title');
+ if(label){title.textContent=label.slice(0,180);document.title='HXX — '+title.textContent}
+ function stop(){if(hls){hls.destroy();hls=null}video.pause();video.removeAttribute('src');video.load()}
+ function play(raw){
+  let url;
+  try{url=new URL(raw)}catch{status.textContent='URL không hợp lệ.';return}
+  if(!['https:','http:'].includes(url.protocol)){status.textContent='Chỉ hỗ trợ URL HTTP hoặc HTTPS.';return}
+  const isHls=/\.m3u8$/i.test(url.pathname);
+  stop();status.textContent='Đang tải nguồn…';
+  if(isHls&&video.canPlayType('application/vnd.apple.mpegurl')) video.src=url.href;
+  else if(isHls&&window.Hls&&Hls.isSupported()){
+   hls=new Hls({enableWorker:true});hls.loadSource(url.href);hls.attachMedia(video);
+   hls.on(Hls.Events.MANIFEST_PARSED,()=>status.textContent='Nguồn HLS sẵn sàng.');
+   hls.on(Hls.Events.ERROR,(_,data)=>{if(data.fatal)status.textContent='Không phát được HLS: '+data.details});
+  }else if(isHls){status.textContent='Thiết bị không hỗ trợ HLS.';return}
+  else video.src=url.href;
+  video.onloadedmetadata=()=>status.textContent='Video đã tải metadata. Nhấn phát để xem.';
+  video.onerror=()=>status.textContent='Không phát được nguồn. Kiểm tra URL, định dạng, hotlink và quyền truy cập của máy chủ.';
+  const next=new URL(location.href);next.searchParams.set('src',url.href);history.replaceState(null,'',next);
+ }
+ document.getElementById('load').addEventListener('click',()=>play(input.value.trim()));
+ video.addEventListener('error',()=>{if(video.error)status.textContent='Lỗi trình phát (mã '+video.error.code+').'});
+ if(initial){input.value=initial;play(initial)}
+})();
+</script>
+</body>
+</html>

@@ -387,9 +387,8 @@ async function loadVideos(){
   const rows=Array.isArray(data)?data:[];
   catalogTotal=Number(rows[0]?.total_count||0);
   videos=rows.map((v,i)=>{
-   const playback=String(v.playback_url||"");
    const rightsStatus=String(v.rights_status||"");
-   const hasPlayback=playback.startsWith("https://")&&rightsStatus==="approved_stream";
+   const hasPlayback=rightsStatus==="approved_stream";
    return {
     id:String(v.id),
     slug:"catalog-"+String(v.id),
@@ -401,9 +400,8 @@ async function loadVideos(){
     duration_seconds:Number(v.duration_seconds||0)||0,
     rating:"",
     has_playback:hasPlayback,
-    playback_url:hasPlayback?playback:"",
     rights_status:rightsStatus,
-    video_sources:hasPlayback?[{source_type:/\.m3u8(?:$|[?#])/i.test(playback)?"hls":"mp4",source_url:playback}]:[]
+    video_sources:[]
    };
   });
   renderVideos(videos);
@@ -480,10 +478,40 @@ async function openVideo(slug){
  detailEl.querySelector(".desc").innerHTML="<p>"+esc(v.description||"Chưa có mô tả.")+"</p>";
  detailEl.querySelector(".bc .cur").textContent=v.title;
  detailEl.querySelector(".bc").querySelector("a").onclick=e=>{e.preventDefault();location.hash=""};
- el("playerStatus").textContent=v.has_playback?"Nguồn phát đã qua duyệt quyền.":"Nguồn phát chưa được duyệt hoặc chưa cấu hình. Video này chỉ hiển thị thông tin.";
- player.controls=!!v.has_playback;
+ stopPlayer();
+ player.controls=false;
  if(currentUser){const saved=Number(localStorage.getItem("hxx_progress_"+currentUser.id+"_"+v.id)||0);if(saved>10)player.addEventListener("loadedmetadata",()=>{if(player.duration>saved)player.currentTime=saved},{once:true});}
- if(v.has_playback&&v.video_sources.length)playSource(v.video_sources[0]);else stopPlayer();
+ if(v.has_playback){
+  if(!currentUser){
+   el("playerStatus").textContent="Đăng nhập để xác thực quyền phát video.";
+   openModal("login");
+  }else{
+   el("playerStatus").textContent="Đang xác thực quyền phát…";
+   try{
+    const {data:sessionData,error:sessionError}=await db.auth.getSession();
+    const token=sessionData.session?.access_token;
+    if(sessionError||!token)throw new Error("Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
+    const response=await fetch(SUPABASE_URL+"/functions/v1/hxx-playback-api?id="+encodeURIComponent(v.id),{
+     method:"GET",
+     headers:{apikey:SUPABASE_PUBLISHABLE_KEY,Authorization:"Bearer "+token,Accept:"application/json"},
+     cache:"no-store"
+    });
+    const result=await response.json().catch(()=>({}));
+    if(!response.ok)throw new Error(result.error||("Playback API trả HTTP "+response.status));
+    if(currentVideo?.id!==v.id)return;
+    const sourceUrl=new URL(String(result.playback_url||""));
+    if(sourceUrl.protocol!=="https:")throw new Error("Nguồn phát không dùng HTTPS.");
+    const sourceType=/\.m3u8$/i.test(sourceUrl.pathname)?"hls":"mp4";
+    player.controls=true;
+    playSource({source_type:sourceType,source_url:sourceUrl.href});
+   }catch(error){
+    stopPlayer();
+    el("playerStatus").textContent="Không lấy được quyền phát: "+error.message;
+   }
+  }
+ }else{
+  el("playerStatus").textContent="Nguồn phát chưa được duyệt hoặc chưa cấu hình. Video này chỉ hiển thị thông tin.";
+ }
  const views=detailEl.querySelector(".mi");if(views&&!views.querySelector("[data-view-count]")){const span=document.createElement("span");span.dataset.viewCount="1";span.textContent=formatViews(v.view_count);views.appendChild(span)}
  const acts=detailEl.querySelectorAll(".abtn");
  acts[0].onclick=()=>{acts[0].classList.toggle("on")};
@@ -618,12 +646,12 @@ form.addEventListener("submit",async e=>{
   if(!el("age").checked){setMessage("Bạn cần xác nhận từ 18 tuổi trở lên.");return}
   const {data,error}=await db.auth.signUp({email,password,options:{data:{full_name:(el("dn").value.trim()||email.split("@")[0]).slice(0,24),display_name:(el("dn").value.trim()||email.split("@")[0]).slice(0,24)}}});
   if(error){setMessage(error.message);return}
-  if(data.session){currentUser=data.user;renderUser();closeModal();await loadVideos()}
+  if(data.session){currentUser=data.user;renderUser();closeModal();await loadVideos();route()}
   else setMessage("Đã gửi yêu cầu đăng ký. Hãy kiểm tra email để xác nhận tài khoản.");
  }else{
   const {data,error}=await db.auth.signInWithPassword({email,password});
   if(error){setMessage(error.message);return}
-  currentUser=data.user;renderUser();closeModal();await loadVideos();
+  currentUser=data.user;renderUser();closeModal();await loadVideos();route();
  }
 });
 el("uBtn").onclick=e=>{e.stopPropagation();const menu=el("uMenu");menu.hidden=!menu.hidden;el("uBtn").setAttribute("aria-expanded",String(!menu.hidden))};
