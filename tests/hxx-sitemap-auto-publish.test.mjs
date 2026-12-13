@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 const importer = await readFile(new URL("../supabase/functions/hxx-sitemap-import/index.ts", import.meta.url), "utf8");
 
 test("sitemap importer only auto-publishes metadata with explicit rights evidence", () => {
+  assert.match(importer, /AUTO_PUBLISH_SOURCE_IDS\.has\(SOURCE_ID\)/);
+  assert.match(importer, /HXX_AUTO_PUBLISH_SOURCE_IDS/);
   assert.match(importer, /rightsHolder\.trim\(\)/);
   assert.match(importer, /licenseReference\.trim\(\)/);
   assert.match(importer, /rightsEvidenceUrl\.trim\(\)/);
