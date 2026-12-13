@@ -24,3 +24,7 @@ test("AI output is bounded and restricted to the allowlisted category set", () =
   assert.match(source, /slice\(0, 320\)/);
   assert.match(source, /slice\(0, 8\)/);
 });
+
+test("AI cannot return a clean metadata review while emitting risk flags", () => {
+  assert.match(source, /riskFlags\.length > 0 && requestedReview === "metadata_ok" \? "needs_review"/);
+});
