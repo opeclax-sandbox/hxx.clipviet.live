@@ -12,6 +12,8 @@ test("contract tables are protected by RLS and admin-only policies", () => {
   assert.match(migration, /private\.is_admin\(\)/i);
   assert.match(migration, /revoke all on public\.hxx_contracts from public, anon/i);
   assert.match(migration, /revoke all on public\.hxx_contract_audit_events from public, anon/i);
+  assert.match(migration, /grant select on public\.hxx_contracts to authenticated/i);
+  assert.doesNotMatch(migration, /grant select, insert, update, delete on public\.hxx_contracts to authenticated/i);
 });
 
 test("contract records cannot grant video publication or playback permission", () => {
