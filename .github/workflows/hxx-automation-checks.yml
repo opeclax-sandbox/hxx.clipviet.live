@@ -3,10 +3,10 @@ name: HXX automation checks
 on:
   pull_request:
     branches:
-      - feat/external-mp4-hls-player
+      - feat/external-mp4-hls-player\n      - feat/hxx-contract-draft-workflow
   push:
     branches:
-      - feat/hxx-sitemap-auto-publish
+      - feat/hxx-sitemap-auto-publish\n      - feat/hxx-contract-management-ui-api
 
 permissions:
   contents: read
