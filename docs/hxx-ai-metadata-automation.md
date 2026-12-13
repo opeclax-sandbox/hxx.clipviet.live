@@ -2,7 +2,7 @@
 
 ## Current source-contract finding
 
-The importer is configured for 15 URLs under `https://3lg7zcu3.garymorgan3490.icu/sitemaps/videos-N.xml`. The sitemap host and first video sitemap could not be fetched by the available external inspection route during this review. Therefore the source's actual XML does **not** currently demonstrate the required rights contract. Do not add `external-sitemap-3lg7zcu3` to `HXX_AUTO_PUBLISH_SOURCE_IDS`.
+The importer is configured for 15 video sitemap URLs under `https://3lg7zcu3.garymorgan3490.icu/sitemaps/videos-N.xml`. Live inspection confirmed the sitemap index lists those 15 video sitemaps plus `pages.xml`; the inspected first video sitemap uses plain `<url><loc>…</loc></url>` entries and does not carry the rights evidence fields. A representative page (`/videos/324.html`) also had none of the expected HXX rights-holder, license-reference, HTTPS evidence, age-verification, or consent-verification metadata. The page's site-wide keyword cloud includes multiple risk terms relating to minors and non-consensual/hidden-camera content. This does not prove every listed video is unlawful, but it means this source is **not eligible for automatic publication**. Do not add `external-sitemap-3lg7zcu3` to `HXX_AUTO_PUBLISH_SOURCE_IDS`.
 
 The importer expects explicit rights-holder, license-reference, HTTPS evidence URL, age-verification, and consent-verification fields. A source-level attestation is not independently verified merely because the XML contains those strings; evidence must be reviewed and the source's process independently validated.
 
