@@ -1,0 +1,1 @@
+claude mcp add --transport http graphify https://api.graphify.com/v1/mcp --header "Authorization: Bearer gfy_mcp_vGG5lyWxmtKX6-xA-UntyP-D7qLRfCg5G4UNAJ1OJ98"
