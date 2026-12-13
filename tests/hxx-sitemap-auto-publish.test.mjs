@@ -32,3 +32,11 @@ test("importer publishes metadata automatically only when the source supplies co
   assert.match(importer, /publication_status: metadataRightsVerified \? "published" : "hidden"/);
   assert.match(importer, /auto_published_count: autoPublishedCount/);
 });
+
+test("sitemap importer generates deterministic labels and category metadata", () => {
+  assert.match(importer, /function inferMetadataLabels/);
+  assert.match(importer, /category: labels\.category/);
+  assert.match(importer, /auto_labels: labels\.tags/);
+  assert.match(importer, /auto_label_method: labels\.method/);
+  assert.match(importer, /ai_enrichment_status: "not_requested"/);
+});
