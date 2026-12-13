@@ -13,7 +13,7 @@ Eligible metadata is published automatically only when the sitemap XML or source
 - explicit `performer_consent_verified=true`
 - if an expiry is supplied, it must be a valid future timestamp
 
-For source pages, the expected metadata names are `hxx:rights-holder`, `hxx:license-reference`, `hxx:rights-evidence-url`, `hxx:performer-age-verified`, `hxx:performer-consent-verified`, and optionally `hxx:rights-expires-at`. Sitemap XML may supply equivalent `rights_holder`, `license_reference`, `rights_evidence_url`, `performer_age_verified`, `performer_consent_verified`, and `rights_expires_at` elements.
+When the source page is fetched as a fallback to fill missing title or poster metadata, the expected metadata names are `hxx:rights-holder`, `hxx:license-reference`, `hxx:rights-evidence-url`, `hxx:performer-age-verified`, `hxx:performer-consent-verified`, and optionally `hxx:rights-expires-at`. Sitemap XML may supply equivalent `rights_holder`, `license_reference`, `rights_evidence_url`, `performer_age_verified`, `performer_consent_verified`, and `rights_expires_at` elements.
 
 Rows without complete evidence remain hidden and cannot be played. This removes per-video admin approval for records whose source provides the required evidence; it does not invent rights, age, or consent attestations.
 
