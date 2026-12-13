@@ -1,0 +1,26 @@
+name: HXX automation checks
+
+on:
+  pull_request:
+    branches:
+      - feat/external-mp4-hls-player
+      - feat/hxx-contract-draft-workflow
+  push:
+    branches:
+      - feat/hxx-sitemap-auto-publish
+      - feat/hxx-contract-draft-workflow
+      - feat/hxx-contract-management-ui-api
+
+permissions:
+  contents: read
+
+jobs:
+  metadata-and-ai-guardrails:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test sitemap, AI, and contract workflow safeguards
+        run: node --test tests/hxx-sitemap-auto-publish.test.mjs tests/hxx-ai-enrich.test.mjs tests/hxx-contracts.test.mjs
