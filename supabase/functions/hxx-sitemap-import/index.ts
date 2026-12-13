@@ -240,7 +240,7 @@ function inferMetadataLabels(title: string, description: string, sourceTags: str
   ];
   const matched = rules.find((rule) => rule.terms.some((term) => text.includes(term)));
   const autoTags = rules.filter((rule) => rule.terms.some((term) => text.includes(term))).map((rule) => rule.category);
-  const normalizedSourceTags = sourceTags.map((tag) => tag.replace(/\\s+/g, " ").trim()).filter(Boolean);
+  const normalizedSourceTags = sourceTags.map((tag) => tag.replace(/\s+/g, " ").trim()).filter(Boolean);
   return {
     category: matched?.category || "Khác",
     tags: [...new Set([...normalizedSourceTags, ...autoTags])].slice(0, 30),
