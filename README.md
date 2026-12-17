@@ -2,7 +2,7 @@
 
 > Phiên bản tài liệu: 1.0  
 > Ngày cập nhật: 12/12/2026  
-> Repository: `websitexcode/hxx.com`  
+> Repository: `opeclax-sandbox/hxx.com`  
 > Website/Production domain đã cấu hình trên Vercel: `hxx-4rtmjp7z8r-3698.vercel.app`  
 > Mục tiêu sản phẩm theo yêu cầu chủ dự án: nền tảng nội dung người lớn 18+, cho phép xem thông tin phim, preview/trailer và phát video trực tiếp trên trang `hxx.com`.
 
