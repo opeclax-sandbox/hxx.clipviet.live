@@ -95,7 +95,7 @@ async function contractPage({
   let reads = 0;
   const script = ui.match(/<script>([\s\S]*?)<\/script>/)[1];
   await runInNewContext(script, {
-    document: { getElementById: (id) => elements[id], createElement: element },
+    document: { getElementById: (id) => elements[id], createElement: element, querySelector: () => null },
     window: { supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session } }) } }) } },
     confirm: () => true,
     async fetch(url, options) {
@@ -263,6 +263,59 @@ test("a pending save cannot replace a reset editor or a newly opened contract", 
     assert.match(elements.editorTitle.textContent, action === "reset" ? /Tạo dự thảo/ : /^HXX-OTHER/);
     assert.equal(reads(), action === "reset" ? 2 : 3);
   });
+});
+
+test("a pending save keeps its committed version when opening another contract fails", async (t) => {
+  for (const failBeforeSave of [true, false]) await t.test(failBeforeSave ? "navigation fails first" : "save completes first", async () => {
+    const other = { ...draft, id: "other", contract_number: "HXX-OTHER" };
+    let finishSave;
+    let finishOpen;
+    let stored = draft;
+    const response = new Promise(resolve => { finishSave = resolve; });
+    const navigation = new Promise(resolve => { finishOpen = resolve; });
+    const { elements, writes } = await contractPage({
+      row: draft, listRows: [draft, other],
+      respondToDetail: id => id === draft.id ? Response.json({ contract: stored, audit: [] }) : navigation,
+      respondToPost: () => writes.length === 1 ? response : Response.json({ contract: stored })
+    });
+    await elements.list.children[0].onclick();
+    const save = elements.contractForm.onsubmit({ preventDefault() {} });
+    const open = elements.list.children[1].onclick();
+    const rejectOpen = () => finishOpen(Response.json({ error: "Other contract unavailable" }, { status: 503 }));
+    if (failBeforeSave) {
+      rejectOpen();
+      await open;
+      assert.equal(elements.message.textContent, "Other contract unavailable");
+    }
+    stored = { ...draft, version: 4 };
+    finishSave(Response.json({ contract: stored }));
+    await save;
+    if (!failBeforeSave) {
+      rejectOpen();
+      await open;
+      assert.equal(elements.message.textContent, "Other contract unavailable");
+    }
+    assert.match(elements.editorTitle.textContent, /^HXX-TEST .* · v4$/);
+    await elements.contractForm.onsubmit({ preventDefault() {} });
+    assert.deepEqual(writes.map(({ id, expected_version }) => [id, expected_version]), [[draft.id, 3], [draft.id, 4]]);
+  });
+});
+
+test("malformed stored list values stay visible and must be corrected before saving", async () => {
+  const row = { ...draft, work: { ...draft.work, creator_names: '["legacy string"]' },
+    rights: { media: null, platforms: { source: "legacy value" } } };
+  const { elements, writes } = await contractPage({ row });
+  await elements.list.children[0].onclick();
+  assert.equal(elements.w_creator.value, JSON.stringify(row.work.creator_names));
+  assert.equal(elements.r_platforms.value, JSON.stringify(row.rights.platforms));
+  assert.equal(elements.r_media.value, "[]");
+  assert.equal(elements.r_languages.value, "[]");
+  await elements.contractForm.onsubmit({ preventDefault() {} });
+  assert.match(elements.message.textContent, /w_creator: nhập mảng chuỗi JSON/);
+  elements.w_creator.value = '["Corrected author"]';
+  await elements.contractForm.onsubmit({ preventDefault() {} });
+  assert.match(elements.message.textContent, /r_platforms: nhập mảng chuỗi JSON/);
+  assert.deepEqual(writes, []);
 });
 
 test("signature reports and transitions retain the new version after a failed detail refresh", async () => {

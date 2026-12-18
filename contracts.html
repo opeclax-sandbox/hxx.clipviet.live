@@ -100,11 +100,11 @@ const KEY="sb_publishable_DC2DlHqL1IrX53aebN4rAg_sRr_EwIp";
 const API=SUPABASE_URL+"/functions/v1/hxx-contracts";
 const db=window.supabase.createClient(SUPABASE_URL,KEY);
 const $=id=>document.getElementById(id);
-let token="",current=null,contracts=[],busy=false,editorEpoch=0,loadingEditor=false;
+let token="",current=null,contracts=[],busy=false,editorEpoch=0,loadEpoch=0,loadingEditor=false;
 const statusNames={draft:"Bản nháp",needs_information:"Cần bổ sung",ready_for_review:"Sẵn sàng duyệt",legal_review:"Đang rà soát pháp lý",awaiting_signatures:"Chờ chữ ký",signed:"Đã ký (xác minh)",rejected:"Từ chối",expired:"Hết hạn",revoked:"Thu hồi",blocked_safety_review:"Chặn – cần rà soát an toàn"};
 const value=id=>$(id).value.trim();
 const set=(id,v)=>$(id).value=v??"";
-const arrayText=value=>JSON.stringify(Array.isArray(value)?value:[]);
+const arrayText=value=>JSON.stringify(value??[]);
 function parts(id){
   let items;
   try{items=JSON.parse(value(id)||"[]")}catch{}
@@ -126,7 +126,7 @@ function payload(){let evidence;try{evidence=JSON.parse(value("evidence")||"[]")
 }}
 async function api(method="GET",body=null,query=""){const res=await fetch(API+query,{method,headers:{apikey:KEY,Authorization:"Bearer "+token,"Content-Type":"application/json"},...(body?{body:JSON.stringify(body)}:{})});const data=await res.json().catch(()=>({}));if(!res.ok){const missing=data.missing?.length?"\nThiếu: "+data.missing.join(", "):"";throw new Error((data.error||"HTTP "+res.status)+missing)}return data}
 async function checkAuth(){const {data}=await db.auth.getSession();token=data.session?.access_token||"";const user=data.session?.user;if(!user){$("auth").textContent="Chưa đăng nhập. Hãy đăng nhập tài khoản quản trị HXX rồi mở lại trang này.";return false}const meta=user.app_metadata||{};if(meta.role!=="admin"&&!(Array.isArray(meta.roles)&&meta.roles.includes("admin"))){$("auth").textContent="Tài khoản hiện tại không có quyền admin. API hợp đồng đã khóa.";return false}$("auth").textContent="Đã xác thực admin. Dữ liệu hợp đồng chỉ hiển thị cho quản trị viên.";return true}
-function clearForm(){editorEpoch++;loadingEditor=false;$("contractForm").reset();current=null;$("editorTitle").textContent="Tạo dự thảo hợp đồng";$("workflow").classList.add("hidden");$("signature").classList.add("hidden");$("documentSection").classList.add("hidden");$("auditSection").classList.add("hidden");$("save").textContent="Tạo bản dự thảo";setMessage("");renderList()}
+function clearForm(){editorEpoch++;loadEpoch++;loadingEditor=false;$("contractForm").reset();current=null;$("editorTitle").textContent="Tạo dự thảo hợp đồng";$("workflow").classList.add("hidden");$("signature").classList.add("hidden");$("documentSection").classList.add("hidden");$("auditSection").classList.add("hidden");$("save").textContent="Tạo bản dự thảo";setMessage("");renderList()}
 function fill(row){current=row;const p=row.licensor||{},e=row.licensee||{},w=row.work||{},r=row.rights||{},t=row.term||{},c=row.compensation||{},cl=row.clauses||{};
 for(const [id,val] of Object.entries({l_legal:p.legal_name,l_type:p.entity_type,l_jurisdiction:p.jurisdiction,l_reg:p.registration_number,l_address:p.notice_address,l_signer:p.authorized_signatory,l_title:p.signatory_title,e_legal:e.legal_name,e_type:e.entity_type,e_jurisdiction:e.jurisdiction,e_reg:e.registration_number,e_address:e.notice_address,e_signer:e.authorized_signatory,e_title:e.signatory_title,w_title:w.title,w_holder:w.rights_holder_name,w_ref:w.work_reference,w_creator:arrayText(w.creator_names),r_media:arrayText(r.media),r_platforms:arrayText(r.platforms),r_territories:arrayText(r.territories),r_languages:arrayText(r.languages),r_exclusive:r.exclusivity,r_edits:r.derivative_edits,r_promo:r.promotional_use,r_sublicense:r.sublicensing,r_monetize:r.monetization,t_start:t.start_date,t_end:t.end_date,t_renew:t.renewal,t_notice:t.termination_notice_days,t_takedown:t.takedown_deadline_hours,c_model:c.model,c_amount:c.amount,c_currency:c.currency,c_share:c.revenue_share_percent,c_frequency:c.accounting_frequency,evidence:JSON.stringify(row.evidence||[],null,2),cl_law:cl.governing_law,cl_dispute:cl.dispute_resolution,cl_special:arrayText(cl.special_terms),notes:row.notes}))set(id,val);
 $("editorTitle").textContent=row.contract_number+" · "+(statusNames[row.status]||row.status)+" · v"+row.version;$("save").textContent="Lưu thay đổi";
@@ -137,14 +137,17 @@ function renderList(){const root=$("list");root.replaceChildren();if(!contracts.
 async function loadList(){const d=await api();contracts=d.contracts||[];renderList()}
 async function contractDetail(id){const d=await api("GET",null,"?id="+encodeURIComponent(id));return {...d.contract,audit:d.audit||[]}}
 async function loadOne(id){
-  const epoch=++editorEpoch;
+  const request=++loadEpoch;
   loadingEditor=true;
   try{
     const row=await contractDetail(id);
-    if(epoch!==editorEpoch)return;
+    if(request!==loadEpoch)return;
+    // Only a successful switch changes which editor owns a pending mutation.
+    if(current?.id!==row.id)editorEpoch++;
+    else if(current.version>row.version)return;
     fill(row);setMessage("Đã tải "+row.contract_number);
-  }catch(e){if(epoch===editorEpoch)setMessage(e.message)}
-  finally{if(epoch===editorEpoch)loadingEditor=false}
+  }catch(e){if(request===loadEpoch)setMessage(e.message)}
+  finally{if(request===loadEpoch)loadingEditor=false}
 }
 function button(label,status,cls="secondary"){const b=document.createElement("button");b.className="btn "+cls;b.type="button";b.textContent=label;b.onclick=()=>transition(status);return b}
 function renderWorkflow(row){const root=$("workflowButtons");root.replaceChildren();const map={draft:[["Gửi bổ sung","needs_information"],["Đưa vào duyệt","ready_for_review"],["Chặn an toàn","blocked_safety_review"]],needs_information:[["Quay lại bản nháp","draft"],["Đưa vào duyệt","ready_for_review"],["Chặn an toàn","blocked_safety_review"]],ready_for_review:[["Bắt đầu rà soát pháp lý","legal_review"],["Yêu cầu bổ sung","needs_information"],["Từ chối","rejected"]],legal_review:[["Yêu cầu bổ sung","needs_information"],["Chuyển chờ ký","awaiting_signatures"],["Chặn an toàn","blocked_safety_review"],["Từ chối","rejected"]],awaiting_signatures:[["Đánh dấu hết hạn","expired"],["Thu hồi","revoked"]]};for(const [label,status] of map[row.status]||[])root.append(button(label,status,status==="rejected"||status==="blocked_safety_review"?"danger":"secondary"));$("workflowStatus").textContent="Trạng thái: "+(statusNames[row.status]||row.status)+". Chuyển sang “Đã ký” chưa được bật; cần xác minh callback của nhà cung cấp ký điện tử."}
