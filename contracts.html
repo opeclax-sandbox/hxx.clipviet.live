@@ -136,15 +136,15 @@ renderWorkflow(row);renderAudit(row.audit||[]);renderList()}
 function renderList(){const root=$("list");root.replaceChildren();if(!contracts.length){root.textContent="Chưa có hợp đồng.";return}for(const row of contracts){const b=document.createElement("button");b.className="contract"+(current?.id===row.id?" active":"");const title=document.createElement("strong");title.textContent=row.contract_number+" · "+(row.work?.title||"Chưa có tên tác phẩm");const status=document.createElement("span");status.className="pill";status.textContent=statusNames[row.status]||row.status;const party=document.createElement("div");party.className="muted";party.textContent=(row.licensor?.legal_name||"Bên cấp quyền?")+" → "+(row.licensee?.legal_name||"Bên nhận quyền?");b.append(title,status,party);b.onclick=()=>loadOne(row.id);root.append(b)}}
 async function loadList(){const d=await api();contracts=d.contracts||[];renderList()}
 async function contractDetail(id){const d=await api("GET",null,"?id="+encodeURIComponent(id));return {...d.contract,audit:d.audit||[]}}
+function isOlderThanCurrent(row){return current?.id===row.id&&current.version>row.version}
 async function loadOne(id){
   const request=++loadEpoch;
   loadingEditor=true;
   try{
     const row=await contractDetail(id);
-    if(request!==loadEpoch)return;
+    if(request!==loadEpoch||isOlderThanCurrent(row))return;
     // Only a successful switch changes which editor owns a pending mutation.
     if(current?.id!==row.id)editorEpoch++;
-    else if(current.version>row.version)return;
     fill(row);setMessage("Đã tải "+row.contract_number);
   }catch(e){if(request===loadEpoch)setMessage(e.message)}
   finally{if(request===loadEpoch)loadingEditor=false}
@@ -159,13 +159,19 @@ async function mutate(body,message,refreshList=false){
   busy=true;$("save").disabled=true;
   try{
     const d=await api("POST",{...(submitted?{id:submitted.id,expected_version:submitted.version}:{}),...body});
+    if(epoch!==editorEpoch||isOlderThanCurrent(d.contract))return;
+    const committed={...d.contract,audit:previousAudit};
+    current=committed;
+    let row;
+    try{row=await contractDetail(committed.id)}catch{}
     if(epoch!==editorEpoch)return;
-    current=d.contract;
-    let row={...d.contract,audit:previousAudit};
     let note="";
-    try{row=await contractDetail(d.contract.id)}
-    catch{note=" Chưa làm mới được nhật ký kiểm toán."}
-    if(epoch!==editorEpoch)return;
+    if(!row||isOlderThanCurrent(row)){
+      // Keep a newer editor load intact, or fall back to the committed write.
+      if(current!==committed)return;
+      row=committed;
+      note=" Chưa làm mới được nhật ký kiểm toán.";
+    }
     fill(row);
     setMessage(message(d,row)+note);
     if(refreshList){

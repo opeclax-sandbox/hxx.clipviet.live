@@ -194,9 +194,14 @@ test("signature reporting is shown only while awaiting signatures and surfaces t
   assert.equal(initial.elements.message.textContent, "Đã tải " + draft.contract_number);
   assert.equal(initial.elements.signature.classList.contains("hidden"), true);
 
+  let stored = { ...draft, status: "awaiting_signatures" };
   const { elements, writes, reads } = await contractPage({
-    row: { ...draft, status: "awaiting_signatures" },
-    respondToPost: () => Response.json({ warning, contract: { ...draft, status: "awaiting_signatures", version: 4 } })
+    row: stored,
+    respondToDetail: () => Response.json({ contract: stored, audit: [] }),
+    respondToPost: () => {
+      stored = { ...stored, version: 4 };
+      return Response.json({ warning, contract: stored });
+    }
   });
   await elements.list.children[0].onclick();
   assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
@@ -338,4 +343,51 @@ test("signature reports and transitions retain the new version after a failed de
   assert.match(elements.message.textContent, /^Đã cập nhật trạng thái: Hết hạn.*Chưa làm mới/);
   assert.match(elements.editorTitle.textContent, / · v5$/);
   assert.deepEqual(writes.map(({ expected_version }) => expected_version), [3, 4]);
+});
+
+test("a save never applies a stale response over a newer contract version", async (t) => {
+  for (const stale of ["POST", "detail after reload", "detail after POST"]) await t.test(stale, async () => {
+    const committed = { ...draft, version: 4, work: { title: "Saved title" } };
+    const latest = { ...draft, version: 5, work: { title: "Newer title" } };
+    let finishPost;
+    let finishDetail;
+    let markRefreshing;
+    const post = new Promise(resolve => { finishPost = resolve; });
+    const detail = new Promise(resolve => { finishDetail = resolve; });
+    const refreshing = new Promise(resolve => { markRefreshing = resolve; });
+    const newerDetail = () => Response.json({ contract: latest, audit: [{ event_type: "updated", contract_version: 5 }] });
+    let detailReads = 0;
+    const { elements, writes } = await contractPage({
+      row: draft,
+      respondToDetail: () => {
+        if (++detailReads === 1) return Response.json({ contract: draft, audit: [] });
+        if (stale === "POST" && detailReads === 2) return newerDetail();
+        if (stale !== "POST" && detailReads === 2) {
+          markRefreshing();
+          return detail;
+        }
+        if (stale === "detail after reload" && detailReads === 3) return newerDetail();
+        return Response.json({ contract: committed, audit: [] });
+      },
+      respondToPost: () => writes.length === 1 ? post : Response.json({ error: "Stop after checking the next version" }, { status: 409 })
+    });
+    await elements.list.children[0].onclick();
+    const save = elements.contractForm.onsubmit({ preventDefault() {} });
+    if (stale === "POST") await elements.list.children[0].onclick();
+    finishPost(Response.json({ contract: committed }));
+    if (stale !== "POST") {
+      await refreshing;
+      if (stale === "detail after reload") await elements.list.children[0].onclick();
+      finishDetail(Response.json({ contract: stale === "detail after reload" ? committed : draft, audit: [] }));
+    }
+    await save;
+
+    const expected = stale === "detail after POST" ? committed : latest;
+    assert.match(elements.editorTitle.textContent, new RegExp(" · v" + expected.version + "$"));
+    assert.equal(elements.w_title.value, expected.work.title);
+    if (expected === latest) assert.match(elements.audit.children[0].children[1].textContent, / · v5 · /);
+    else assert.match(elements.message.textContent, /Chưa làm mới/);
+    await elements.contractForm.onsubmit({ preventDefault() {} });
+    assert.deepEqual(writes.map(({ expected_version }) => expected_version), [3, expected.version]);
+  });
 });
