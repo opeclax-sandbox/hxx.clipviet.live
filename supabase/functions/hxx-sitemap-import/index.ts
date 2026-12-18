@@ -5,6 +5,8 @@ const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
 const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY") ?? "";
 const SOURCE_ID = "external-sitemap-3lg7zcu3";
 const SOURCE_HOST = "3lg7zcu3.garymorgan3490.icu";
+// Empty by default: source-level trust must be configured before automatic rights promotion.
+const AUTO_PUBLISH_SOURCE_IDS = new Set((Deno.env.get("HXX_AUTO_PUBLISH_SOURCE_IDS") ?? "").split(",").map((value) => value.trim()).filter(Boolean));
 const SITEMAPS = Array.from({ length: 15 }, (_, i) => "https://3lg7zcu3.garymorgan3490.icu/sitemaps/videos-" + (i + 1) + ".xml");
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -147,16 +149,51 @@ async function pageFallback(pageUrl: string) {
     const duration = Number.isFinite(durationMeta) && durationMeta > 0 ? Math.floor(durationMeta) : durationFromText;
     const views = Number(doc.querySelector(".watch-views strong")?.textContent?.replace(/[^0-9]/g, "") || 0);
     const tags = [...doc.querySelectorAll(".watch-tags a")].map((a) => a.textContent?.trim() || "").filter(Boolean).slice(0, 30);
-    return { canonicalUrl, title, poster, description, published, duration, views, tags };
+    const rightsEvidence = {
+      rightsHolder: meta('meta[name="hxx:rights-holder"]'),
+      licenseReference: meta('meta[name="hxx:license-reference"]'),
+      rightsEvidenceUrl: meta('meta[name="hxx:rights-evidence-url"]'),
+      performerAgeVerified: meta('meta[name="hxx:performer-age-verified"]'),
+      performerConsentVerified: meta('meta[name="hxx:performer-consent-verified"]'),
+      rightsExpiresAt: meta('meta[name="hxx:rights-expires-at"]')
+    };
+    return { canonicalUrl, title, poster, description, published, duration, views, tags, rightsEvidence };
   } catch {
-    return { canonicalUrl: null, title: "", poster: null, description: "", published: "", duration: null, views: 0, tags: [] };
+    return { canonicalUrl: null, title: "", poster: null, description: "", published: "", duration: null, views: 0, tags: [], rightsEvidence: { rightsHolder: "", licenseReference: "", rightsEvidenceUrl: "", performerAgeVerified: "", performerConsentVerified: "", rightsExpiresAt: "" } };
   }
 }
 
 const BLOCKED_CONTENT_TERMS = ["未成年","未满18","小学生","中学生","初中","高中","学生","学妹","学姐","校花","学生妹","校服","幼女","萝莉","儿童","小孩","孩子","少女","幼师","女儿","妹妹","表妹","强奸","迷奸","轮奸","强迫","强制","强上","侵犯","偷拍","迷药","下药","昏迷","非自愿","不自愿","强行","灌醉","灌药","被下药","暴力","虐待","威胁","胁迫","睡着","无意识"];
-function isBlocked(title: string, tags: string[]) {
-  const searchable = (title + " " + tags.join(" ")).toLowerCase();
+function isBlocked(title: string, description: string, tags: string[]) {
+  const searchable = [title, description, ...tags].join(" ").toLowerCase();
   return BLOCKED_CONTENT_TERMS.some((term) => searchable.includes(term.toLowerCase()));
+}
+
+function readRightsEvidence(node: Element | null) {
+  return {
+    rightsHolder: localText(node, "rights_holder"),
+    licenseReference: localText(node, "license_reference"),
+    rightsEvidenceUrl: localText(node, "rights_evidence_url"),
+    performerAgeVerified: localText(node, "performer_age_verified"),
+    performerConsentVerified: localText(node, "performer_consent_verified"),
+    rightsExpiresAt: localText(node, "rights_expires_at")
+  };
+}
+
+function isHttpsUrl(value: string) {
+  const trimmed = value.trim();
+  // Keep the existing explicit HTTPS requirement and validate the stored value.
+  if (!/^https:\/\//i.test(trimmed) || trimmed.length > 2000) return false;
+  try { return new URL(trimmed).protocol === "https:"; } catch { return false; }
+}
+
+function hasCompleteRightsAttestation(evidence: ReturnType<typeof readRightsEvidence>) {
+  const expiresAt = evidence.rightsExpiresAt ? Date.parse(evidence.rightsExpiresAt) : NaN;
+  const expiryValid = !evidence.rightsExpiresAt || (Number.isFinite(expiresAt) && expiresAt > Date.now());
+  return Boolean(evidence.rightsHolder.trim() && evidence.licenseReference.trim() &&
+    isHttpsUrl(evidence.rightsEvidenceUrl) &&
+    evidence.performerAgeVerified.toLowerCase() === "true" &&
+    evidence.performerConsentVerified.toLowerCase() === "true" && expiryValid);
 }
 
 async function parseEntry(node: Element, sitemapUrl: string) {
@@ -172,6 +209,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
   let viewsRaw = Number(localText(videoNode, "view_count"));
   let tags = [...(videoNode?.getElementsByTagNameNS("*", "tag") || [])]
     .map((tag) => tag.textContent?.trim() || "").filter(Boolean).slice(0, 20);
+  let rightsEvidence = readRightsEvidence(node);
 
   let canonicalUrl = pageUrl;
   let completeness = "sitemap";
@@ -183,7 +221,8 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     canonicalUrl = fallback.canonicalUrl || pageUrl;
     viewsRaw = viewsRaw || fallback.views || 0;
     tags = [...new Set([...tags, ...(fallback.tags || [])])].slice(0, 30);
-    if (isBlocked(title, tags) || !title) return null;
+    if (!hasCompleteRightsAttestation(rightsEvidence) && fallback.rightsEvidence) rightsEvidence = fallback.rightsEvidence;
+    if (isBlocked(title, description, tags) || !title) return null;
     if (fallback.duration && !(durationRaw > 0)) {
       // use the page duration only when the sitemap does not provide one
     }
@@ -192,17 +231,38 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     }
     completeness = title && poster ? "sitemap+page" : (title || poster ? "partial" : "url_only");
     const finalDuration = durationRaw > 0 ? Math.floor(durationRaw) : fallback.duration;
-    return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication: publication || fallback.published, duration: finalDuration, viewsRaw, tags, completeness });
+    return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication: publication || fallback.published, duration: finalDuration, viewsRaw, tags, completeness, rightsEvidence });
   }
-  if (isBlocked(title, tags) || !title) return null;
-  return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness });
+  if (isBlocked(title, description, tags) || !title) return null;
+  return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness, rightsEvidence });
+}
+
+function inferMetadataLabels(title: string, description: string, sourceTags: string[]) {
+  const text = [title, description, ...sourceTags].join(" ").toLowerCase();
+  const rules = [
+    { category: "Âm nhạc", terms: ["music", "song", "เพลง", "音乐", "歌曲", "ca nhạc", "âm nhạc"] },
+    { category: "Phỏng vấn", terms: ["interview", "phỏng vấn", "采访", "訪問"] },
+    { category: "Giải trí", terms: ["entertainment", "variety", "show", "giải trí", "综艺"] },
+    { category: "Phim ngắn", terms: ["short film", "short movie", "phim ngắn", "短片"] }
+  ];
+  const matched = rules.find((rule) => rule.terms.some((term) => text.includes(term)));
+  const autoTags = rules.filter((rule) => rule.terms.some((term) => text.includes(term))).map((rule) => rule.category);
+  const normalizedSourceTags = sourceTags.map((tag) => tag.replace(/\s+/g, " ").trim()).filter(Boolean);
+  return {
+    category: matched?.category || "Khác",
+    tags: [...new Set([...normalizedSourceTags, ...autoTags])].slice(0, 30),
+    method: "deterministic_keyword_rules"
+  };
 }
 
 function buildRecord(input: {
   pageUrl: string; canonicalUrl: string; sitemapUrl: string; title: string; description: string;
   poster: string | null; publication: string; duration: number | null; viewsRaw: number; tags: string[]; completeness: string;
+  rightsEvidence: ReturnType<typeof readRightsEvidence>;
 }) {
   const canonical = allowedUrl(input.canonicalUrl) || input.pageUrl;
+  const metadataRightsVerified = AUTO_PUBLISH_SOURCE_IDS.has(SOURCE_ID) && hasCompleteRightsAttestation(input.rightsEvidence);
+  const labels = inferMetadataLabels(input.title, input.description, input.tags);
   const parsedDate = input.publication ? Date.parse(input.publication) : NaN;
   const sourceUpdatedAt = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : null;
   const year = sourceUpdatedAt ? new Date(sourceUpdatedAt).getUTCFullYear() : null;
@@ -213,14 +273,20 @@ function buildRecord(input: {
     external_id: canonical,
     title: (input.title || titleFromUrl(input.pageUrl)).trim().slice(0, 500),
     description: (input.description || "").slice(0, 10000),
-    category: "Chưa phân loại",
+    category: labels.category,
     release_year: year && year >= 1880 && year <= 2200 ? year : null,
     duration_seconds: duration,
     view_count: views,
     poster_url: input.poster,
     playback_url: null,
-    rights_status: "pending_review",
-    publication_status: "hidden",
+    rights_status: metadataRightsVerified ? "approved_metadata" : "pending_review",
+    publication_status: metadataRightsVerified ? "published" : "hidden",
+    rights_holder: metadataRightsVerified ? input.rightsEvidence.rightsHolder.trim().slice(0, 240) : null,
+    license_reference: metadataRightsVerified ? input.rightsEvidence.licenseReference.trim().slice(0, 240) : null,
+    rights_evidence_url: metadataRightsVerified ? input.rightsEvidence.rightsEvidenceUrl.trim().slice(0, 2000) : null,
+    rights_expires_at: metadataRightsVerified && input.rightsEvidence.rightsExpiresAt ? new Date(input.rightsEvidence.rightsExpiresAt).toISOString() : null,
+    performer_age_verified: metadataRightsVerified,
+    performer_consent_verified: metadataRightsVerified,
     source_updated_at: sourceUpdatedAt,
     last_seen_at: now(),
     updated_at: now(),
@@ -229,7 +295,11 @@ function buildRecord(input: {
       source_sitemap_url: input.sitemapUrl,
       import_method: "sitemap_metadata_only",
       metadata_completeness: input.completeness,
-      video_tags: input.tags,
+      publication_mode: metadataRightsVerified ? "automatic_machine_evidence" : "withheld_missing_rights_evidence",
+      video_tags: labels.tags,
+      auto_labels: labels.tags,
+      auto_label_method: labels.method,
+      ai_enrichment_status: "not_requested",
       source_published_at: input.publication || null
     }
   };
@@ -246,6 +316,7 @@ async function summary() {
   const jobsResult = await rest("hxx_import_jobs?select=id,source_id,status,cursor,fetched_count,staged_count,duplicate_count,rejected_count,last_error,started_at,finished_at,updated_at&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&order=updated_at.desc&limit=20");
   const catalogCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID));
   const pendingCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.pending_review");
+  const autoPublishedCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.approved_metadata&publication_status=eq.published&metadata->>publication_mode=eq.automatic_machine_evidence");
   const totals = (jobsResult.data || []).reduce((a: any, j: any) => ({
     fetched: a.fetched + Number(j.fetched_count || 0),
     staged: a.staged + Number(j.staged_count || 0),
@@ -255,7 +326,7 @@ async function summary() {
   const latest = jobsResult.data?.[0];
   const total = Number(latest?.cursor?.total_count);
   const remaining = Number.isFinite(total) && total >= 0 ? Math.max(0, total - Number(latest?.fetched_count || 0)) : (latest?.status === "completed" ? 0 : null);
-  return { jobs: jobsResult.data || [], catalog_count: catalogCount, pending_review: pendingCount, totals, remaining, source_id: SOURCE_ID };
+  return { jobs: jobsResult.data || [], catalog_count: catalogCount, pending_review: pendingCount, auto_published_count: autoPublishedCount, totals, remaining, source_id: SOURCE_ID };
 }
 
 async function startJob() {

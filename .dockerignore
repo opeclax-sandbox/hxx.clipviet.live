@@ -1,0 +1,6 @@
+# Send only the browser assets used by the image.
+**
+!/*.html
+!lib/
+lib/*
+!lib/applecms-playback.js
