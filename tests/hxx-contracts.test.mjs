@@ -76,12 +76,14 @@ function element() {
     children: [],
     append(...children) { this.children.push(...children); },
     replaceChildren() { this.children = []; },
+    reset() {},
     addEventListener(event, listener) { this["on" + event] = listener; }
   };
 }
 
 async function contractPage({
   row,
+  listRows = row ? [row] : [],
   session = { access_token: "test-session", user: { app_metadata: { roles: ["admin"] } } },
   respondToDetail = () => Response.json({ contract: row, audit: [] }),
   respondToPost = () => assert.fail("Unexpected contract write")
@@ -95,6 +97,7 @@ async function contractPage({
   await runInNewContext(script, {
     document: { getElementById: (id) => elements[id], createElement: element },
     window: { supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session } }) } }) } },
+    confirm: () => true,
     async fetch(url, options) {
       assert.equal(options.headers.Authorization, "Bearer test-session");
       if (options.method === "POST") {
@@ -105,8 +108,8 @@ async function contractPage({
       assert.equal(options.method, "GET");
       reads++;
       return new URL(url).searchParams.has("id")
-        ? respondToDetail()
-        : Response.json({ contracts: row ? [row] : [] });
+        ? respondToDetail(new URL(url).searchParams.get("id"))
+        : Response.json({ contracts: listRows });
     }
   });
   return { elements, writes, reads: () => reads };
@@ -144,13 +147,18 @@ test("contract form rejects malformed or non-array evidence before writing", asy
 
 test("contract edits send the loaded version and preserve unsaved inputs after a conflict", async () => {
   const { elements, writes, reads } = await contractPage({
-    row: draft,
+    row: {
+      ...draft,
+      work: { ...draft.work, version_or_cut: "Directors’ cut", creator_names: ["Nguyễn, An"] },
+      rights: { media: ["Film, short"], platforms: ["Site, app"], languages: ["Việt, Anh"] },
+      clauses: { special_terms: ["First line\nSecond line, same clause"] }
+    },
     respondToPost: () => Response.json({ error: "Reload the contract." }, { status: 409 })
   });
   await elements.list.children[0].onclick();
   assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
   elements.w_title.value = "  Revised title ";
-  elements.r_territories.value = " VN, , TH ";
+  elements.r_territories.value = '["VN, TH", "SG"]';
   elements.c_amount.value = "0";
   elements.c_currency.value = "usd";
   elements.evidence.value = '[{"reference":"LIC-123"}]';
@@ -162,7 +170,13 @@ test("contract edits send the loaded version and preserve unsaved inputs after a
   assert.equal(update.id, draft.id);
   assert.equal(update.expected_version, 3);
   assert.equal(update.work.title, "Revised title");
-  assert.deepEqual(update.rights.territories, ["VN", "TH"]);
+  assert.equal(update.work.version_or_cut, "Directors’ cut");
+  assert.deepEqual(update.work.creator_names, ["Nguyễn, An"]);
+  assert.deepEqual(update.rights.territories, ["VN, TH", "SG"]);
+  assert.deepEqual(update.rights.media, ["Film, short"]);
+  assert.deepEqual(update.rights.platforms, ["Site, app"]);
+  assert.deepEqual(update.rights.languages, ["Việt, Anh"]);
+  assert.deepEqual(update.clauses.special_terms, ["First line\nSecond line, same clause"]);
   assert.equal(update.compensation.amount, 0);
   assert.equal(update.compensation.currency, "USD");
   assert.equal(update.term.termination_notice_days, null);
@@ -182,7 +196,7 @@ test("signature reporting is shown only while awaiting signatures and surfaces t
 
   const { elements, writes, reads } = await contractPage({
     row: { ...draft, status: "awaiting_signatures" },
-    respondToPost: () => Response.json({ warning })
+    respondToPost: () => Response.json({ warning, contract: { ...draft, status: "awaiting_signatures", version: 4 } })
   });
   await elements.list.children[0].onclick();
   assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
@@ -227,4 +241,48 @@ test("contract edits retain the committed version when audit refresh fails and d
   assert.deepEqual(writes.map(({ expected_version }) => expected_version), [3, 4]);
   assert.equal(elements.message.textContent, "Đã lưu phiên bản 5");
   assert.match(elements.audit.children[0].children[1].textContent, / · v5 · /);
+});
+
+test("a pending save cannot replace a reset editor or a newly opened contract", async (t) => {
+  for (const action of ["reset", "open"]) await t.test(action, async () => {
+    const other = { ...draft, id: "other", contract_number: "HXX-OTHER", audit: [] };
+    let finish;
+    const response = new Promise(resolve => { finish = resolve; });
+    const { elements, reads } = await contractPage({
+      row: draft, listRows: [draft, other],
+      respondToDetail: id => Response.json({ contract: id === draft.id ? draft : other, audit: [] }),
+      respondToPost: () => response
+    });
+    await elements.list.children[0].onclick();
+    const open = elements.list.children[1].onclick;
+    const save = elements.contractForm.onsubmit({ preventDefault() {} });
+    if (action === "reset") elements.reset.onclick();
+    else await open();
+    finish(Response.json({ contract: { ...draft, version: 4 } }));
+    await save;
+    assert.match(elements.editorTitle.textContent, action === "reset" ? /Tạo dự thảo/ : /^HXX-OTHER/);
+    assert.equal(reads(), action === "reset" ? 2 : 3);
+  });
+});
+
+test("signature reports and transitions retain the new version after a failed detail refresh", async () => {
+  const row = { ...draft, status: "awaiting_signatures" };
+  let version = row.version;
+  const { elements, writes } = await contractPage({
+    row,
+    respondToDetail: () => version === row.version
+      ? Response.json({ contract: row, audit: [] })
+      : Response.json({ error: "Detail temporarily unavailable" }, { status: 503 }),
+    respondToPost: ({ action }) => Response.json({
+      contract: { ...row, version: ++version, status: action === "transition" ? "expired" : row.status },
+      warning: "Contract remains unsigned."
+    })
+  });
+  await elements.list.children[0].onclick();
+  await elements.saveSignature.onclick();
+  assert.match(elements.message.textContent, /^Contract remains unsigned.*Chưa làm mới/);
+  await elements.workflowButtons.children[0].onclick();
+  assert.match(elements.message.textContent, /^Đã cập nhật trạng thái: Hết hạn.*Chưa làm mới/);
+  assert.match(elements.editorTitle.textContent, / · v5$/);
+  assert.deepEqual(writes.map(({ expected_version }) => expected_version), [3, 4]);
 });

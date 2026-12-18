@@ -133,7 +133,9 @@ function requiredReadyFields(row: any): string[] {
 }
 function renderDraft(row: any): string {
   const missing = "[CẦN BỔ SUNG / XÁC MINH]";
-  const v = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? String(value) : clean(value, 1000) || missing;
+  const unicodeText = (value: unknown, max: number) => Array.from(clean(value, max * 2)).slice(0, max).join("");
+  const v = (value: unknown, unicode = false) => typeof value === "number" && Number.isFinite(value)
+    ? String(value) : (unicode ? unicodeText(value, 1000) : clean(value, 1000)) || missing;
   const list = (value: unknown, format = (item: unknown) => clean(item, 200)) => (Array.isArray(value) ? value.map(format).filter(Boolean).join(", ") : "") || missing;
   return [
     "BẢN DỰ THẢO HỢP ĐỒNG CẤP PHÉP NỘI DUNG",
@@ -141,12 +143,12 @@ function renderDraft(row: any): string {
     "Trạng thái: DỰ THẢO — CHƯA CÓ HIỆU LỰC, CHƯA ĐƯỢC KÝ",
     "",
     "1. CÁC BÊN",
-    "Bên cấp quyền: " + v(row.licensor?.legal_name) + "; loại chủ thể: " + v(row.licensor?.entity_type) + "; thẩm quyền: " + v(row.licensor?.authorized_signatory) + "; địa chỉ thông báo: " + v(row.licensor?.notice_address),
-    "Bên nhận quyền: " + v(row.licensee?.legal_name) + "; loại chủ thể: " + v(row.licensee?.entity_type) + "; người ký dự kiến: " + v(row.licensee?.authorized_signatory) + "; địa chỉ thông báo: " + v(row.licensee?.notice_address),
+    "Bên cấp quyền: " + v(row.licensor?.legal_name) + "; loại chủ thể: " + v(row.licensor?.entity_type) + "; thẩm quyền: " + v(row.licensor?.authorized_signatory) + "; địa chỉ thông báo: " + v(row.licensor?.notice_address, true),
+    "Bên nhận quyền: " + v(row.licensee?.legal_name) + "; loại chủ thể: " + v(row.licensee?.entity_type) + "; người ký dự kiến: " + v(row.licensee?.authorized_signatory) + "; địa chỉ thông báo: " + v(row.licensee?.notice_address, true),
     "",
     "2. TÁC PHẨM VÀ CĂN CỨ QUYỀN",
-    "Tác phẩm: " + v(row.work?.title) + "; chủ thể quyền được khai báo: " + v(row.work?.rights_holder_name) + "; mã/tham chiếu tác phẩm: " + v(row.work?.work_reference),
-    "Tài liệu chứng minh được khai báo: " + list((row.evidence || []).map((e: any) => e?.reference || e?.kind), item => Array.from(clean(item, 2000)).slice(0, 1000).join("")),
+    "Tác phẩm: " + v(row.work?.title) + "; chủ thể quyền được khai báo: " + v(row.work?.rights_holder_name) + "; mã/tham chiếu tác phẩm: " + v(row.work?.work_reference, true),
+    "Tài liệu chứng minh được khai báo: " + list((row.evidence || []).map((e: any) => e?.reference || e?.kind), item => unicodeText(item, 1000)),
     "",
     "3. PHẠM VI CẤP PHÉP",
     "Phương tiện: " + list(row.rights?.media) + "; nền tảng: " + list(row.rights?.platforms) + "; lãnh thổ: " + list(row.rights?.territories) + "; ngôn ngữ: " + list(row.rights?.languages),
@@ -162,11 +164,11 @@ function renderDraft(row: any): string {
     "Các bên cần được chuyên viên pháp lý bổ sung và rà soát cam kết về thẩm quyền cấp quyền, phạm vi quyền, khiếu nại của bên thứ ba, bồi thường, giới hạn trách nhiệm, bảo mật, dữ liệu cá nhân và nghĩa vụ tuân thủ pháp luật.",
     "",
     "7. CHẤM DỨT VÀ GIẢI QUYẾT TRANH CHẤP",
-    "Luật điều chỉnh: " + v(row.clauses?.governing_law) + "; cơ chế giải quyết tranh chấp: " + v(row.clauses?.dispute_resolution) + ".",
+    "Luật điều chỉnh: " + v(row.clauses?.governing_law) + "; cơ chế giải quyết tranh chấp: " + v(row.clauses?.dispute_resolution, true) + ".",
     "",
     "8. ĐIỀU KHOẢN BỔ SUNG",
     (Array.isArray(row.clauses?.special_terms)
-      ? row.clauses.special_terms.map((term: unknown) => Array.from(clean(term, 4000)).slice(0, 2000).join("")).filter(Boolean).join(", ")
+      ? row.clauses.special_terms.map((term: unknown) => unicodeText(term, 2000)).filter(Boolean).join(", ")
       : "") || missing,
     "",
     "9. KÝ KẾT",
