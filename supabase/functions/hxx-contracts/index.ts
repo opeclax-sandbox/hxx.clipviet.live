@@ -1,4 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+import { Ajv2020 } from "npm:ajv@8.20.0/dist/2020.js";
+import intakeSchema from "../../../schemas/contract-draft.schema.json" with { type: "json" };
 
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") ?? "";
 const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "";
@@ -83,29 +85,56 @@ function validateTerm(term: Record<string, unknown>) {
   const start = dateValue(term.start_date);
   const end = dateValue(term.end_date);
   if (start && end && Date.parse(end + "T00:00:00Z") <= Date.parse(start + "T00:00:00Z")) throw new Error("End date must be after start date.");
-}\nfunction requiredReadyFields(row: any): string[] {
+}
+const intakeValidator = new Ajv2020({ allErrors: true, strictRequired: true })
+  .addFormat("date", (value: string) => {
+    try { return dateValue(value) === value && value !== ""; } catch { return false; }
+  })
+  .compile(intakeSchema);
+
+function requiredReadyFields(row: any): string[] {
+  const { termination_notice_days, takedown_deadline_hours, ...term } = row.term;
+  const { amount, currency, revenue_share_percent, ...compensation } = row.compensation;
+  // The editor has historically stored blank optional numeric fields as null.
+  if (termination_notice_days != null) term.termination_notice_days = termination_notice_days;
+  if (takedown_deadline_hours != null) term.takedown_deadline_hours = takedown_deadline_hours;
+  if (amount != null) compensation.amount = amount;
+  if (currency !== undefined && currency !== "") compensation.currency = currency;
+  if (revenue_share_percent != null) compensation.revenue_share_percent = revenue_share_percent;
+
+  const intake = {
+    licensor: row.licensor, licensee: row.licensee, work: row.work, rights: row.rights,
+    term, compensation, evidence: row.evidence,
+    governing_law: row.clauses.governing_law, dispute_resolution: row.clauses.dispute_resolution,
+    special_terms: row.clauses.special_terms
+  };
   const missing: string[] = [];
-  for (const [label, value] of [
-    ["Tên pháp lý bên cấp quyền", row.licensor?.legal_name],
-    ["Tên pháp lý bên nhận quyền", row.licensee?.legal_name],
-    ["Tên tác phẩm", row.work?.title],
-    ["Chủ sở hữu quyền", row.work?.rights_holder_name],
-    ["Mã tham chiếu tác phẩm", row.work?.work_reference],
-    ["Phạm vi phương tiện", row.rights?.media?.length ? "ok" : ""],
-    ["Lãnh thổ cấp phép", row.rights?.territories?.length ? "ok" : ""],
-    ["Ngày bắt đầu", row.term?.start_date],
-    ["Ngày kết thúc", row.term?.end_date],
-    ["Bằng chứng quyền", row.evidence?.length ? "ok" : ""]
-  ] as Array<[string, unknown]>) if (!clean(value, 500)) missing.push(label);
-  const start = Date.parse(String(row.term?.start_date || "") + "T00:00:00Z");
-  const end = Date.parse(String(row.term?.end_date || "") + "T00:00:00Z");
-  if (Number.isFinite(start) && Number.isFinite(end) && end <= start) missing.push("Ngày kết thúc phải sau ngày bắt đầu");
+  // Treat whitespace-only required strings as empty while preserving all other input.
+  const normalized = JSON.parse(JSON.stringify(intake, (_key, value) =>
+    typeof value === "string" && !clean(value) ? "" : value));
+  if (!intakeValidator(normalized)) {
+    for (const error of intakeValidator.errors ?? []) {
+      const field = error.params.missingProperty ?? error.params.additionalProperty;
+      const path = error.instancePath + (field ? "/" + field : "");
+      const label = path === "/work/work_reference" ? "Mã tham chiếu tác phẩm" : path || "/";
+      missing.push(label + " " + error.message);
+    }
+  }
+  if (!row.evidence.length) missing.push("Bằng chứng quyền");
+  for (const field of ["media", "territories"]) {
+    if (Array.isArray(row.rights[field]) && row.rights[field].some((item: unknown) => !clean(item))) {
+      missing.push("/rights/" + field + " must contain nonblank entries");
+    }
+  }
+  try { validateTerm(term); } catch (error) {
+    if (!missing.length && error instanceof Error) missing.push(error.message);
+  }
   return missing;
 }
 function renderDraft(row: any): string {
   const missing = "[CẦN BỔ SUNG / XÁC MINH]";
-  const v = (value: unknown) => clean(value, 1000) || missing;
-  const list = (value: unknown) => Array.isArray(value) && value.length ? value.map(x => clean(x, 200)).filter(Boolean).join(", ") : missing;
+  const v = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? String(value) : clean(value, 1000) || missing;
+  const list = (value: unknown) => (Array.isArray(value) ? value.map(x => clean(x, 200)).filter(Boolean).join(", ") : "") || missing;
   return [
     "BẢN DỰ THẢO HỢP ĐỒNG CẤP PHÉP NỘI DUNG",
     "Mã hợp đồng: " + row.contract_number,
@@ -136,7 +165,9 @@ function renderDraft(row: any): string {
     "Luật điều chỉnh: " + v(row.clauses?.governing_law) + "; cơ chế giải quyết tranh chấp: " + v(row.clauses?.dispute_resolution) + ".",
     "",
     "8. ĐIỀU KHOẢN BỔ SUNG",
-    list(row.clauses?.special_terms),
+    (Array.isArray(row.clauses?.special_terms)
+      ? row.clauses.special_terms.map((term: unknown) => Array.from(clean(term, 4000)).slice(0, 2000).join("")).filter(Boolean).join(", ")
+      : "") || missing,
     "",
     "9. KÝ KẾT",
     "ĐẠI DIỆN BÊN CẤP QUYỀN: ____________________    ĐẠI DIỆN BÊN NHẬN QUYỀN: ____________________",
@@ -145,14 +176,6 @@ function renderDraft(row: any): string {
     "Hợp đồng này không tự cấp quyền đăng, phân phối, phát trực tuyến hoặc truy cập nguồn video. Quyết định publication/playback nằm trong hệ thống quyền riêng biệt của HXX."
   ].join("\n");
 }
-function audit(contractId: string, actorId: string, eventType: string, fromStatus: string | null, toStatus: string | null, version: number, details: Record<string, unknown> = {}) {
-  return rest("hxx_contract_audit_events", {
-    method: "POST",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ contract_id: contractId, actor_id: actorId, event_type: eventType, from_status: fromStatus, to_status: toStatus, contract_version: version, details })
-  });
-}
-
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (!["GET", "POST"].includes(req.method)) return json({ error: "Method not allowed" }, 405);
@@ -193,9 +216,10 @@ Deno.serve(async (req) => {
         notes: clean(body.notes, 5000), created_by: user.id, updated_by: user.id,
         publication_authorized: false, playback_authorized: false
       };
-      validateTerm(row.term);\n      row.draft_document = renderDraft(row);
+      validateTerm(row.term);
+      row.draft_document = renderDraft(row);
       const created = await rest("hxx_contracts", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) });
-      await audit(id, user.id, "created", null, "draft", 1);
+
       return json({ contract: created?.[0] || row }, 201);
     }
 
@@ -215,12 +239,13 @@ Deno.serve(async (req) => {
         evidence: boundedArray(body.evidence || []), clauses: boundedObject(body.clauses || {}),
         notes: clean(body.notes, 5000), updated_by: user.id, version: Number(current.version) + 1
       };
-      validateTerm(row.term);\n      row.draft_document = renderDraft({ ...current, ...row });
+      validateTerm(row.term);
+      row.draft_document = renderDraft({ ...current, ...row });
       const updated = await rest("hxx_contracts?id=eq." + encodeURIComponent(id) + "&version=eq." + encodeURIComponent(String(current.version)), {
         method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(row)
       });
       if (!updated?.[0]) return json({ error: "Version conflict. Reload the contract." }, 409);
-      await audit(id, user.id, "updated", current.status, current.status, row.version);
+
       return json({ contract: updated[0] });
     }
 
@@ -238,7 +263,7 @@ Deno.serve(async (req) => {
         method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(update)
       });
       if (!updated?.[0]) return json({ error: "Version conflict. Reload the contract." }, 409);
-      await audit(id, user.id, "status_changed", current.status, next, update.version);
+
       return json({ contract: updated[0] });
     }
 
@@ -259,7 +284,7 @@ Deno.serve(async (req) => {
         method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify(update)
       });
       if (!updated?.[0]) return json({ error: "Version conflict. Reload the contract." }, 409);
-      await audit(id, user.id, "signature_status_reported", current.status, current.status, update.version, { signature_status: signatureStatus, source: "admin_reported" });
+
       return json({ contract: updated[0], warning: "Signature status is an admin-reported value, not a verified provider callback. Contract remains unsigned." });
     }
 

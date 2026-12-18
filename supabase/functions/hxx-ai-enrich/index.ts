@@ -38,12 +38,14 @@ function validateResult(value: any) {
     ? [...new Set(value.tags.map((tag: unknown) => cleanText(tag, 48)).filter(Boolean))].slice(0, 12)
     : [];
   const summary = cleanText(value?.summary, 320);
+  const validRiskFlags = Array.isArray(value?.risk_flags) &&
+    value.risk_flags.every((flag: unknown) => Boolean(cleanText(flag, 64)));
   const riskFlags = Array.isArray(value?.risk_flags)
     ? [...new Set(value.risk_flags.map((flag: unknown) => cleanText(flag, 64)).filter(Boolean))].slice(0, 8)
     : [];
   const requestedReview = ["metadata_ok", "needs_review", "block_metadata"].includes(value?.review)
     ? value.review : "needs_review";
-  const review = riskFlags.length > 0 && requestedReview === "metadata_ok" ? "needs_review" : requestedReview;
+  const review = (!validRiskFlags || riskFlags.length > 0) && requestedReview === "metadata_ok" ? "needs_review" : requestedReview;
   const confidence = Number(value?.confidence);
   const workflowTemplate = {
     name: cleanText(value?.workflow_template?.name, 80) || "HXX metadata enrichment",

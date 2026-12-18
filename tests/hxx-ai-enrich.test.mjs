@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { stripTypeScriptTypes } from "node:module";
+import { runInNewContext } from "node:vm";
 
 const source = await readFile(new URL("../supabase/functions/hxx-ai-enrich/index.ts", import.meta.url), "utf8");
 
@@ -25,6 +27,30 @@ test("AI output is bounded and restricted to the allowlisted category set", () =
   assert.match(source, /slice\(0, 8\)/);
 });
 
-test("AI cannot return a clean metadata review while emitting risk flags", () => {
-  assert.match(source, /riskFlags\.length > 0 && requestedReview === "metadata_ok" \? "needs_review"/);
+test("AI fails closed on malformed or nonempty risk flags while preserving explicit blocks", async () => {
+  let handler;
+  let modelResult;
+  const env = { SUPABASE_URL: "https://test.invalid", SUPABASE_ANON_KEY: "anon", OPENAI_API_KEY: "synthetic", HXX_AI_MODEL: "test-model" };
+  runInNewContext(stripTypeScriptTypes(source.replace(/^import .*;$/gm, "")), {
+    Deno: { env: { get: (key) => env[key] }, serve: (fn) => { handler = fn; } },
+    AbortSignal, Response,
+    fetch: async (url) => Response.json(url.endsWith("/auth/v1/user")
+      ? { app_metadata: { role: "admin" } }
+      : { choices: [{ message: { content: JSON.stringify(modelResult) } }] })
+  });
+
+  for (const [review, flags, expected] of [
+    ["metadata_ok", [], "metadata_ok"],
+    ["metadata_ok", ["risk"], "needs_review"],
+    ["metadata_ok", "risk", "needs_review"],
+    ["metadata_ok", [42], "needs_review"],
+    ["block_metadata", "risk", "block_metadata"]
+  ]) {
+    modelResult = { review, risk_flags: flags };
+    const response = await handler(new Request("https://test.invalid", {
+      method: "POST", headers: { Authorization: "Bearer test" }, body: JSON.stringify({ title: "Example" })
+    }));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).enrichment.review, expected);
+  }
 });

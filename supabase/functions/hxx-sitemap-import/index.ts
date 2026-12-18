@@ -164,8 +164,8 @@ async function pageFallback(pageUrl: string) {
 }
 
 const BLOCKED_CONTENT_TERMS = ["未成年","未满18","小学生","中学生","初中","高中","学生","学妹","学姐","校花","学生妹","校服","幼女","萝莉","儿童","小孩","孩子","少女","幼师","女儿","妹妹","表妹","强奸","迷奸","轮奸","强迫","强制","强上","侵犯","偷拍","迷药","下药","昏迷","非自愿","不自愿","强行","灌醉","灌药","被下药","暴力","虐待","威胁","胁迫","睡着","无意识"];
-function isBlocked(title: string, tags: string[]) {
-  const searchable = (title + " " + tags.join(" ")).toLowerCase();
+function isBlocked(title: string, description: string, tags: string[]) {
+  const searchable = [title, description, ...tags].join(" ").toLowerCase();
   return BLOCKED_CONTENT_TERMS.some((term) => searchable.includes(term.toLowerCase()));
 }
 
@@ -180,11 +180,18 @@ function readRightsEvidence(node: Element | null) {
   };
 }
 
+function isHttpsUrl(value: string) {
+  const trimmed = value.trim();
+  // Keep the existing explicit HTTPS requirement and validate the stored value.
+  if (!/^https:\/\//i.test(trimmed) || trimmed.length > 2000) return false;
+  try { return new URL(trimmed).protocol === "https:"; } catch { return false; }
+}
+
 function hasCompleteRightsAttestation(evidence: ReturnType<typeof readRightsEvidence>) {
   const expiresAt = evidence.rightsExpiresAt ? Date.parse(evidence.rightsExpiresAt) : NaN;
   const expiryValid = !evidence.rightsExpiresAt || (Number.isFinite(expiresAt) && expiresAt > Date.now());
   return Boolean(evidence.rightsHolder.trim() && evidence.licenseReference.trim() &&
-    /^https:\/\//i.test(evidence.rightsEvidenceUrl.trim()) &&
+    isHttpsUrl(evidence.rightsEvidenceUrl) &&
     evidence.performerAgeVerified.toLowerCase() === "true" &&
     evidence.performerConsentVerified.toLowerCase() === "true" && expiryValid);
 }
@@ -215,7 +222,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     viewsRaw = viewsRaw || fallback.views || 0;
     tags = [...new Set([...tags, ...(fallback.tags || [])])].slice(0, 30);
     if (!hasCompleteRightsAttestation(rightsEvidence) && fallback.rightsEvidence) rightsEvidence = fallback.rightsEvidence;
-    if (isBlocked(title, tags) || !title) return null;
+    if (isBlocked(title, description, tags) || !title) return null;
     if (fallback.duration && !(durationRaw > 0)) {
       // use the page duration only when the sitemap does not provide one
     }
@@ -226,7 +233,7 @@ async function parseEntry(node: Element, sitemapUrl: string) {
     const finalDuration = durationRaw > 0 ? Math.floor(durationRaw) : fallback.duration;
     return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication: publication || fallback.published, duration: finalDuration, viewsRaw, tags, completeness, rightsEvidence });
   }
-  if (isBlocked(title, tags) || !title) return null;
+  if (isBlocked(title, description, tags) || !title) return null;
   return buildRecord({ pageUrl, canonicalUrl, sitemapUrl, title, description, poster, publication, duration: durationRaw > 0 ? Math.floor(durationRaw) : null, viewsRaw, tags, completeness, rightsEvidence });
 }
 
@@ -309,7 +316,7 @@ async function summary() {
   const jobsResult = await rest("hxx_import_jobs?select=id,source_id,status,cursor,fetched_count,staged_count,duplicate_count,rejected_count,last_error,started_at,finished_at,updated_at&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&order=updated_at.desc&limit=20");
   const catalogCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID));
   const pendingCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.pending_review");
-  const autoPublishedCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.approved_metadata&publication_status=eq.published");
+  const autoPublishedCount = await exactCount("hxx_source_catalog?select=id&source_id=eq." + encodeURIComponent(SOURCE_ID) + "&rights_status=eq.approved_metadata&publication_status=eq.published&metadata->>publication_mode=eq.automatic_machine_evidence");
   const totals = (jobsResult.data || []).reduce((a: any, j: any) => ({
     fetched: a.fetched + Number(j.fetched_count || 0),
     staged: a.staged + Number(j.staged_count || 0),

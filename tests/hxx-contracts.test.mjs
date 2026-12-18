@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const migration = readFileSync("supabase/migrations/20261213133000_create_hxx_contracts.sql", "utf8");
+const auditMigration = readFileSync("supabase/migrations/20261218100000_audit_hxx_contract_mutations.sql", "utf8");
 const api = readFileSync("supabase/functions/hxx-contracts/index.ts", "utf8");
 const ui = readFileSync("contracts.html", "utf8");
 
@@ -34,7 +35,7 @@ test("API requires admin app_metadata and rejects client-side signed transitions
 test("signature status reports remain unverified and auditable", () => {
   assert.match(api, /signature_status_source: "admin_reported"/);
   assert.match(api, /signature_verified_at: null/);
-  assert.match(api, /signature_status_reported/);
+  assert.match(auditMigration, /signature_status_reported/);
   assert.match(api, /Contract remains unsigned/);
 });
 

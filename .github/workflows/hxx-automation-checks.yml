@@ -5,6 +5,7 @@ on:
     branches:
       - feat/external-mp4-hls-player
       - feat/hxx-contract-draft-workflow
+      - feat/hxx-contract-management-ui-api
   push:
     branches:
       - feat/hxx-sitemap-auto-publish

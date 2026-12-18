@@ -33,12 +33,18 @@ Keep JWT verification enabled when deploying `hxx-contracts`. The handler indepe
 - The UI permits an admin to report a signature status, but labels it unverified. It cannot mark a contract as signed.
 - No e-sign provider, outbound email, AI drafting, file upload, production deployment, or migration execution is included in this PR.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:b4e29839f6426703327ea54b82f538348207f020e11e1f2efa779ddfa3d552b8 -->
+
 ## Activation order
 1. Review the migration and API in this PR.
-2. Apply the migration to a non-production Supabase branch or test project first; verify RLS and the table grants.
+2. Apply both contract migrations in timestamp order to a non-production Supabase branch or test project first; verify RLS and the table grants.
 3. Deploy `hxx-contracts` with JWT verification enabled and the server-side service role secret already managed by Supabase.
-4. Publish the static page to a Preview deployment and test with an admin account; verify a non-admin gets HTTP 401.
+4. Before publishing Preview, set both `SUPABASE_URL` and `KEY` in Preview’s copy of `contracts.html` to the test project URL and its matching publishable key. Configure the admin login page for that same test project so it issues the matching session. Never use a service role key in either page. Publish Preview and verify an admin can load contracts while the function returns HTTP 401 for a non-admin.
 5. Verify create/edit/transition/version-conflict/audit flows, including that anonymous users cannot read contracts and no contract can authorize playback.
-6. Only after review and explicit approval, apply the migration and deploy the function to Production.
+6. Only after review and explicit approval, apply the migrations and deploy the function to Production.
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 The migration is not applied to the connected production database by this PR. The Edge Function is not deployed. No production contract data has been created or changed.
