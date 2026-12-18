@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { runInNewContext } from "node:vm";
 
 const migration = readFileSync("supabase/migrations/20261213133000_create_hxx_contracts.sql", "utf8");
 const auditMigration = readFileSync("supabase/migrations/20261218100000_audit_hxx_contract_mutations.sql", "utf8");
@@ -59,4 +60,138 @@ test("drafts may be incomplete, but review readiness checks required fields and 
   assert.doesNotMatch(ui, / required(?:[ >])/);
   assert.match(api, /toISOString\(\)\.slice\(0, 10\) !== date/);
   assert.match(api, /Mã tham chiếu tác phẩm/);
+});
+
+function element() {
+  const classes = new Set();
+  return {
+    get value() { return this.inputValue ?? ""; },
+    set value(value) { this.inputValue = String(value); },
+    classList: {
+      add: (name) => classes.add(name),
+      remove: (name) => classes.delete(name),
+      contains: (name) => classes.has(name),
+      toggle: (name, force) => force ? classes.add(name) : classes.delete(name)
+    },
+    children: [],
+    append(...children) { this.children.push(...children); },
+    replaceChildren() { this.children = []; },
+    addEventListener(event, listener) { this["on" + event] = listener; }
+  };
+}
+
+async function contractPage({
+  row,
+  session = { access_token: "test-session", user: { app_metadata: { roles: ["admin"] } } },
+  respondToPost = () => assert.fail("Unexpected contract write")
+} = {}) {
+  const elements = Object.fromEntries([...ui.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, element()]));
+  const writes = [];
+  let reads = 0;
+  const script = ui.match(/<script>([\s\S]*?)<\/script>/)[1];
+  await runInNewContext(script, {
+    document: { getElementById: (id) => elements[id], createElement: element },
+    window: { supabase: { createClient: () => ({ auth: { getSession: async () => ({ data: { session } }) } }) } },
+    async fetch(url, options) {
+      assert.equal(options.headers.Authorization, "Bearer test-session");
+      if (options.method === "POST") {
+        const body = JSON.parse(options.body);
+        writes.push(body);
+        return respondToPost(body);
+      }
+      assert.equal(options.method, "GET");
+      reads++;
+      return new URL(url).searchParams.has("id")
+        ? Response.json({ contract: row, audit: [] })
+        : Response.json({ contracts: row ? [row] : [] });
+    }
+  });
+  return { elements, writes, reads: () => reads };
+}
+
+const draft = {
+  id: "test-contract", contract_number: "HXX-TEST", status: "draft", version: 3,
+  work: { title: "Sample film" }, draft_document: "Unsigned draft"
+};
+
+test("contract page does not fetch data for a nonadmin session", async () => {
+  const { elements, reads } = await contractPage({
+    session: { access_token: "test-session", user: { user_metadata: { role: "admin" } } }
+  });
+  assert.equal(reads(), 0);
+  assert.equal(elements.list.children.length, 0);
+  assert.match(elements.list.textContent, /bị khóa/);
+});
+
+test("contract form rejects malformed or non-array evidence before writing", async (t) => {
+  for (const [value, message] of [
+    ["[", /JSON chứng cứ không hợp lệ/],
+    ['{"reference":"LIC-123"}', /phải là JSON array/]
+  ]) {
+    await t.test(value, async () => {
+      const { elements, writes } = await contractPage();
+      elements.evidence.value = value;
+      await elements.contractForm.onsubmit({ preventDefault() {} });
+      assert.deepEqual(writes, []);
+      assert.match(elements.message.textContent, message);
+      assert.equal(elements.save.disabled, false);
+    });
+  }
+});
+
+test("contract edits send the loaded version and preserve unsaved inputs after a conflict", async () => {
+  const { elements, writes, reads } = await contractPage({
+    row: draft,
+    respondToPost: () => Response.json({ error: "Reload the contract." }, { status: 409 })
+  });
+  await elements.list.children[0].onclick();
+  elements.w_title.value = "  Revised title ";
+  elements.r_territories.value = " VN, , TH ";
+  elements.c_amount.value = "0";
+  elements.c_currency.value = "usd";
+  elements.evidence.value = '[{"reference":"LIC-123"}]';
+  await elements.contractForm.onsubmit({ preventDefault() {} });
+
+  assert.equal(writes.length, 1);
+  const [update] = writes;
+  assert.equal(update.action, "update");
+  assert.equal(update.id, draft.id);
+  assert.equal(update.expected_version, 3);
+  assert.equal(update.work.title, "Revised title");
+  assert.deepEqual(update.rights.territories, ["VN", "TH"]);
+  assert.equal(update.compensation.amount, 0);
+  assert.equal(update.compensation.currency, "USD");
+  assert.equal(update.term.termination_notice_days, null);
+  assert.deepEqual(update.evidence, [{ reference: "LIC-123" }]);
+  assert.equal(elements.w_title.value, "  Revised title ");
+  assert.equal(elements.message.textContent, "Reload the contract.");
+  assert.equal(elements.save.disabled, false);
+  assert.equal(reads(), 2);
+});
+
+test("signature reporting is shown only while awaiting signatures and surfaces the unverified warning", async () => {
+  const warning = "Contract remains unsigned.";
+  const initial = await contractPage({ row: draft });
+  await initial.elements.list.children[0].onclick();
+  assert.equal(initial.elements.signature.classList.contains("hidden"), true);
+
+  const { elements, writes, reads } = await contractPage({
+    row: { ...draft, status: "awaiting_signatures" },
+    respondToPost: () => Response.json({ warning })
+  });
+  await elements.list.children[0].onclick();
+  assert.equal(elements.signature.classList.contains("hidden"), false);
+  assert.equal(elements.document.textContent, "Unsigned draft");
+  elements.sig_provider.value = " Example Sign ";
+  elements.sig_envelope.value = " ENVELOPE-1 ";
+  elements.sig_status.value = "completed_reported";
+  await elements.saveSignature.onclick();
+
+  assert.deepEqual(writes, [{
+    action: "signature_report", id: draft.id, expected_version: 3,
+    signature_provider: "Example Sign", signature_envelope_id: "ENVELOPE-1",
+    signature_status: "completed_reported"
+  }]);
+  assert.equal(reads(), 4);
+  assert.equal(elements.message.textContent, warning);
 });
