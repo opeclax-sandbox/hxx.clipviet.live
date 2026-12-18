@@ -131,7 +131,25 @@ async function loadOne(id){try{const row=await contractDetail(id);fill(row);setM
 function button(label,status,cls="secondary"){const b=document.createElement("button");b.className="btn "+cls;b.type="button";b.textContent=label;b.onclick=()=>transition(status);return b}
 function renderWorkflow(row){const root=$("workflowButtons");root.replaceChildren();const map={draft:[["Gửi bổ sung","needs_information"],["Đưa vào duyệt","ready_for_review"],["Chặn an toàn","blocked_safety_review"]],needs_information:[["Quay lại bản nháp","draft"],["Đưa vào duyệt","ready_for_review"],["Chặn an toàn","blocked_safety_review"]],ready_for_review:[["Bắt đầu rà soát pháp lý","legal_review"],["Yêu cầu bổ sung","needs_information"],["Từ chối","rejected"]],legal_review:[["Yêu cầu bổ sung","needs_information"],["Chuyển chờ ký","awaiting_signatures"],["Chặn an toàn","blocked_safety_review"],["Từ chối","rejected"]],awaiting_signatures:[["Đánh dấu hết hạn","expired"],["Thu hồi","revoked"]]};for(const [label,status] of map[row.status]||[])root.append(button(label,status,status==="rejected"||status==="blocked_safety_review"?"danger":"secondary"));$("workflowStatus").textContent="Trạng thái: "+(statusNames[row.status]||row.status)+". Chuyển sang “Đã ký” chưa được bật; cần xác minh callback của nhà cung cấp ký điện tử."}
 function renderAudit(events){const root=$("audit");root.replaceChildren();if(!events.length){root.textContent="Chưa có sự kiện.";return}for(const ev of events){const div=document.createElement("div");div.className="audit";const title=document.createElement("b");title.textContent=ev.event_type;const info=document.createElement("div");info.className="muted";info.textContent=(ev.from_status||"—")+" → "+(ev.to_status||"—")+" · v"+(ev.contract_version||"—")+" · "+new Date(ev.created_at).toLocaleString("vi-VN");div.append(title,info);root.append(div)}}
-async function saveForm(ev){ev.preventDefault();if(busy)return;try{const data=payload();busy=true;$("save").disabled=true;if(current){const d=await api("POST",{action:"update",id:current.id,expected_version:current.version,...data});const row=await contractDetail(d.contract.id);fill(row);setMessage("Đã lưu phiên bản "+row.version)}else{const d=await api("POST",{action:"create",...data});current=d.contract;await loadList();await loadOne(current.id);setMessage("Đã tạo "+current.contract_number)}}catch(e){setMessage(e.message)}finally{busy=false;$("save").disabled=false}}
+async function saveForm(ev){
+  ev.preventDefault();if(busy)return;
+  try{
+    const data=payload();busy=true;$("save").disabled=true;
+    if(current){
+      const d=await api("POST",{action:"update",id:current.id,expected_version:current.version,...data});
+      const previousAudit=current.audit||[];
+      current=d.contract;
+      let row;
+      let refreshFailed=false;
+      try{row=await contractDetail(current.id)}
+      catch{row={...current,audit:previousAudit};refreshFailed=true}
+      fill(row);
+      setMessage("Đã lưu phiên bản "+row.version+(refreshFailed?". Chưa làm mới được nhật ký kiểm toán.":""));
+    }else{
+      const d=await api("POST",{action:"create",...data});current=d.contract;await loadList();await loadOne(current.id);setMessage("Đã tạo "+current.contract_number)
+    }
+  }catch(e){setMessage(e.message)}finally{busy=false;$("save").disabled=false}
+}
 async function transition(status){if(!current||busy)return;if(!confirm("Chuyển hợp đồng sang: "+(statusNames[status]||status)+"?"))return;try{busy=true;const d=await api("POST",{action:"transition",id:current.id,expected_version:current.version,status});await loadList();await loadOne(current.id);setMessage("Đã cập nhật trạng thái: "+statusNames[d.contract.status])}catch(e){setMessage(e.message)}finally{busy=false}}
 async function signatureReport(){if(!current)return;try{const d=await api("POST",{action:"signature_report",id:current.id,expected_version:current.version,signature_provider:value("sig_provider"),signature_envelope_id:value("sig_envelope"),signature_status:value("sig_status")});await loadList();await loadOne(current.id);setMessage(d.warning||"Đã lưu trạng thái ký được báo cáo.")}catch(e){setMessage(e.message)}}
 $("contractForm").addEventListener("submit",saveForm);$("new").onclick=clearForm;$("reset").onclick=clearForm;$("refresh").onclick=async()=>{try{await loadList();setMessage("Đã làm mới danh sách.")}catch(e){setMessage(e.message)}};$("saveSignature").onclick=signatureReport;$("print").onclick=()=>{if(!current){setMessage("Hãy lưu hợp đồng trước khi in.");return}window.print()};

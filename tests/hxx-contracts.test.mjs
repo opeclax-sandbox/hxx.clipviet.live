@@ -83,9 +83,12 @@ function element() {
 async function contractPage({
   row,
   session = { access_token: "test-session", user: { app_metadata: { roles: ["admin"] } } },
+  respondToDetail = () => Response.json({ contract: row, audit: [] }),
   respondToPost = () => assert.fail("Unexpected contract write")
 } = {}) {
   const elements = Object.fromEntries([...ui.matchAll(/\bid="([^"]+)"/g)].map(([, id]) => [id, element()]));
+  const signatureSelect = ui.match(/<select\b[^>]*\bid="sig_status"[^>]*>([\s\S]*?)<\/select>/)[1];
+  elements.sig_status.options = Array.from(signatureSelect.matchAll(/<option\b[^>]*\bvalue="([^"]+)"/g), ([, value]) => ({ value }));
   const writes = [];
   let reads = 0;
   const script = ui.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -102,7 +105,7 @@ async function contractPage({
       assert.equal(options.method, "GET");
       reads++;
       return new URL(url).searchParams.has("id")
-        ? Response.json({ contract: row, audit: [] })
+        ? respondToDetail()
         : Response.json({ contracts: row ? [row] : [] });
     }
   });
@@ -145,6 +148,7 @@ test("contract edits send the loaded version and preserve unsaved inputs after a
     respondToPost: () => Response.json({ error: "Reload the contract." }, { status: 409 })
   });
   await elements.list.children[0].onclick();
+  assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
   elements.w_title.value = "  Revised title ";
   elements.r_territories.value = " VN, , TH ";
   elements.c_amount.value = "0";
@@ -173,6 +177,7 @@ test("signature reporting is shown only while awaiting signatures and surfaces t
   const warning = "Contract remains unsigned.";
   const initial = await contractPage({ row: draft });
   await initial.elements.list.children[0].onclick();
+  assert.equal(initial.elements.message.textContent, "Đã tải " + draft.contract_number);
   assert.equal(initial.elements.signature.classList.contains("hidden"), true);
 
   const { elements, writes, reads } = await contractPage({
@@ -180,6 +185,7 @@ test("signature reporting is shown only while awaiting signatures and surfaces t
     respondToPost: () => Response.json({ warning })
   });
   await elements.list.children[0].onclick();
+  assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
   assert.equal(elements.signature.classList.contains("hidden"), false);
   assert.equal(elements.document.textContent, "Unsigned draft");
   elements.sig_provider.value = " Example Sign ";
@@ -194,4 +200,31 @@ test("signature reporting is shown only while awaiting signatures and surfaces t
   }]);
   assert.equal(reads(), 4);
   assert.equal(elements.message.textContent, warning);
+});
+
+test("contract edits retain the committed version when audit refresh fails and display the next refreshed audit", async () => {
+  let stored = draft;
+  let failRefresh = false;
+  const { elements, writes } = await contractPage({
+    row: draft,
+    respondToDetail: () => failRefresh
+      ? Response.json({ error: "Detail temporarily unavailable" }, { status: 503 })
+      : Response.json({ contract: stored, audit: [{ event_type: "updated", contract_version: stored.version }] }),
+    respondToPost: (body) => {
+      assert.equal(body.expected_version, stored.version);
+      stored = { ...stored, work: body.work, version: stored.version + 1 };
+      return Response.json({ contract: stored });
+    }
+  });
+  await elements.list.children[0].onclick();
+  assert.equal(elements.message.textContent, "Đã tải " + draft.contract_number);
+  failRefresh = true;
+  await elements.contractForm.onsubmit({ preventDefault() {} });
+  assert.match(elements.editorTitle.textContent, / · v4$/);
+  assert.match(elements.message.textContent, /^Đã lưu phiên bản 4.*Chưa làm mới/);
+  failRefresh = false;
+  await elements.contractForm.onsubmit({ preventDefault() {} });
+  assert.deepEqual(writes.map(({ expected_version }) => expected_version), [3, 4]);
+  assert.equal(elements.message.textContent, "Đã lưu phiên bản 5");
+  assert.match(elements.audit.children[0].children[1].textContent, / · v5 · /);
 });

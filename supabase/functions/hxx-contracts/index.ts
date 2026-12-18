@@ -134,7 +134,7 @@ function requiredReadyFields(row: any): string[] {
 function renderDraft(row: any): string {
   const missing = "[CẦN BỔ SUNG / XÁC MINH]";
   const v = (value: unknown) => typeof value === "number" && Number.isFinite(value) ? String(value) : clean(value, 1000) || missing;
-  const list = (value: unknown) => (Array.isArray(value) ? value.map(x => clean(x, 200)).filter(Boolean).join(", ") : "") || missing;
+  const list = (value: unknown, format = (item: unknown) => clean(item, 200)) => (Array.isArray(value) ? value.map(format).filter(Boolean).join(", ") : "") || missing;
   return [
     "BẢN DỰ THẢO HỢP ĐỒNG CẤP PHÉP NỘI DUNG",
     "Mã hợp đồng: " + row.contract_number,
@@ -146,7 +146,7 @@ function renderDraft(row: any): string {
     "",
     "2. TÁC PHẨM VÀ CĂN CỨ QUYỀN",
     "Tác phẩm: " + v(row.work?.title) + "; chủ thể quyền được khai báo: " + v(row.work?.rights_holder_name) + "; mã/tham chiếu tác phẩm: " + v(row.work?.work_reference),
-    "Tài liệu chứng minh được khai báo: " + list((row.evidence || []).map((e: any) => e?.reference || e?.kind)),
+    "Tài liệu chứng minh được khai báo: " + list((row.evidence || []).map((e: any) => e?.reference || e?.kind), item => Array.from(clean(item, 2000)).slice(0, 1000).join("")),
     "",
     "3. PHẠM VI CẤP PHÉP",
     "Phương tiện: " + list(row.rights?.media) + "; nền tảng: " + list(row.rights?.platforms) + "; lãnh thổ: " + list(row.rights?.territories) + "; ngôn ngữ: " + list(row.rights?.languages),
